@@ -1,54 +1,41 @@
-import 'package:flutter/material.dart';
 import 'dart:async';
-import 'package:eventusinc/Auth/reset_password.dart'; // Import your reset password page
-
-void main() => runApp(const MyApp());
-
-class MyApp extends StatelessWidget {
-  const MyApp({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Verification Code',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        primarySwatch: Colors.blue,
-        scaffoldBackgroundColor: const Color(0xFFEFEFEF),
-      ),
-      home: const VerificationCodePage(),
-    );
-  }
-}
+import 'package:flutter/material.dart';
+import '../core/services/auth_api.dart';
+import 'auth_shared.dart';
+import 'reset_password.dart';
 
 class VerificationCodePage extends StatefulWidget {
-  const VerificationCodePage({super.key});
+  const VerificationCodePage({super.key, this.email = 'your email'});
+
+  final String email;
 
   @override
   State<VerificationCodePage> createState() => _VerificationCodePageState();
 }
 
 class _VerificationCodePageState extends State<VerificationCodePage> {
-  final List<TextEditingController> _controllers = List.generate(4, (_) => TextEditingController());
-  final List<FocusNode> _focusNodes = List.generate(4, (_) => FocusNode());
-  int _countdown = 43;
+  final List<TextEditingController> _controllers =
+      List.generate(6, (_) => TextEditingController());
+  final List<FocusNode> _focusNodes = List.generate(6, (_) => FocusNode());
+  int _timerSeconds = 43;
   Timer? _timer;
+  bool _isLoading = false;
+
+  bool get _isFormValid =>
+      _controllers.every((controller) => controller.text.trim().isNotEmpty);
 
   @override
   void initState() {
     super.initState();
-    // Start countdown timer
-    _startCountdown();
-  }
-  
-  bool _isCodeComplete() {
-    return _controllers.every((controller) => controller.text.isNotEmpty);
+    _startTimer();
   }
 
-  void _startCountdown() {
+  void _startTimer() {
+    _timer?.cancel();
     _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (_countdown > 0) {
-        setState(() => _countdown--);
+      if (!mounted) return;
+      if (_timerSeconds > 0) {
+        setState(() => _timerSeconds--);
       } else {
         timer.cancel();
       }
@@ -58,247 +45,183 @@ class _VerificationCodePageState extends State<VerificationCodePage> {
   @override
   void dispose() {
     _timer?.cancel();
-    for (var controller in _controllers) {
-      controller.dispose();
+    for (final c in _controllers) {
+      c.dispose();
     }
-    for (var node in _focusNodes) {
-      node.dispose();
+    for (final n in _focusNodes) {
+      n.dispose();
     }
     super.dispose();
   }
 
+  Future<void> _handleContinue() async {
+    final fullCode = _controllers.map((c) => c.text.trim()).join();
+    if (!_isFormValid || fullCode.length != 6) {
+      showAuthAlert(
+        context,
+        'Error',
+        'Please enter the 6-digit verification code.',
+      );
+      return;
+    }
+
+    setState(() => _isLoading = true);
+    try {
+      await AuthApi.verifyOtp(widget.email, fullCode);
+      if (!mounted) return;
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => ResetPasswordPage(
+            email: widget.email,
+            otp: fullCode,
+          ),
+        ),
+      );
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      showAuthAlert(context, 'Error', e.message);
+    } catch (_) {
+      if (!mounted) return;
+      showAuthAlert(context, 'Error', 'Invalid or expired OTP');
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  Future<void> _handleResend() async {
+    if (_timerSeconds > 0) return;
+    try {
+      await AuthApi.forgotPassword(widget.email);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      showAuthAlert(context, 'Error', e.message);
+      return;
+    } catch (_) {}
+    if (!mounted) return;
+    for (final c in _controllers) {
+      c.clear();
+    }
+    setState(() => _timerSeconds = 43);
+    _startTimer();
+  }
+
   @override
   Widget build(BuildContext context) {
+    final screenWidth = MediaQuery.sizeOf(context).width;
+
     return Scaffold(
-      backgroundColor: const Color(0xFFEFEFEF),
+      backgroundColor: const Color(0xFFF5F5F5),
       body: SafeArea(
         child: Stack(
           children: [
-            // Back button at top left
-            Positioned(
-              top: 24,
-              left: 24,
-              child: Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: IconButton(
-                  icon: const Icon(Icons.arrow_back, size: 20, color: Colors.black),
-                  padding: EdgeInsets.zero,
-                  onPressed: () => Navigator.pop(context),
-                ),
-              ),
-            ),
-
-            // Main centered card
             Center(
-              child: Stack(
-                clipBehavior: Clip.none,
-                alignment: Alignment.topCenter,
-                children: [
-                  // White card container
-                  Container(
-                    margin: const EdgeInsets.symmetric(horizontal: 24),
-                    padding: const EdgeInsets.fromLTRB(32, 95, 32, 40),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(24),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withOpacity(0.03),
-                          blurRadius: 10,
-                          offset: const Offset(0, 4),
-                        ),
-                      ],
-                    ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        // Title
-                        const Text(
-                          'Enter Code',
-                          style: TextStyle(
-                            fontSize: 22,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.black,
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.only(top: 90, bottom: 24),
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  alignment: Alignment.topCenter,
+                  children: [
+                    Container(
+                      width: screenWidth - 48,
+                      padding: const EdgeInsets.fromLTRB(28, 130, 28, 60),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(32),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.06),
+                            blurRadius: 16,
+                            offset: const Offset(0, 8),
                           ),
-                        ),
-                        const SizedBox(height: 8),
-
-                        // Subtitle
-                        Text(
-                          'Enter the 6-digit verification sent to\ndummy@gmail.com',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 14,
-                            color: Colors.grey[600],
-                            height: 1.5,
-                          ),
-                        ),
-
-                        const SizedBox(height: 32),
-
-                        // OTP Input Boxes
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                          children: List.generate(4, (index) => _buildOTPBox(index)),
-                        ),
-
-                        const SizedBox(height: 24),
-
-                        // Resend code text
-                        RichText(
-                          text: TextSpan(
+                        ],
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Text(
+                            'Enter Code',
+                            textAlign: TextAlign.center,
                             style: TextStyle(
-                              fontSize: 14,
-                              color: Colors.grey[600],
+                              fontSize: 24,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.black,
                             ),
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            'Enter the 6-digit verification sent to\n${widget.email}',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              fontSize: 14,
+                              color: Color(0xFF999999),
+                              height: 1.5,
+                            ),
+                          ),
+                          const SizedBox(height: 40),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: List.generate(6, _buildCodeBox),
+                          ),
+                          const SizedBox(height: 24),
+                          Wrap(
+                            alignment: WrapAlignment.center,
+                            crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
-                              const TextSpan(text: 'Resend code in '),
-                              TextSpan(
-                                text: '$_countdown',
-                                style: const TextStyle(
-                                  color: Color(0xFF64B5F6),
-                                  fontWeight: FontWeight.w600,
+                              const Text(
+                                'Resend code in ',
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  color: Color(0xFF999999),
                                 ),
                               ),
-                              const TextSpan(text: ' second'),
+                              GestureDetector(
+                                onTap: _timerSeconds == 0 ? _handleResend : null,
+                                child: Text(
+                                  '$_timerSeconds second',
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    color: _timerSeconds == 0
+                                        ? const Color(0xFFFFA500)
+                                        : const Color(0xFF7DD3C0),
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
                             ],
                           ),
-                        ),
-
-                        const SizedBox(height: 32),
-
-                        // Continue button
-                        _buildContinueButton(),
-                      ],
-                    ),
-                  ),
-
-                  // Top Icon/Illustration
-                  Positioned(
-                    top: -50,
-                    child: Container(
-                      width: 120,
-                      height: 120,
-                      decoration: const BoxDecoration(
-                        color: Color(0xFFFFF9E6),
-                        shape: BoxShape.circle,
-                      ),
-                      child: Stack(
-                        alignment: Alignment.center,
-                        children: [
-                          // Main document/paper icon
-                          Container(
-                            width: 55,
-                            height: 65,
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFD4A441),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Container(
-                                  width: 30,
-                                  height: 3,
-                                  margin: const EdgeInsets.symmetric(vertical: 3),
-                                  decoration: BoxDecoration(
-                                    color: Colors.white.withOpacity(0.7),
-                                    borderRadius: BorderRadius.circular(2),
-                                  ),
-                                ),
-                                Container(
-                                  width: 30,
-                                  height: 3,
-                                  margin: const EdgeInsets.symmetric(vertical: 3),
-                                  decoration: BoxDecoration(
-                                    color: Colors.white.withOpacity(0.7),
-                                    borderRadius: BorderRadius.circular(2),
-                                  ),
-                                ),
-                                Container(
-                                  width: 30,
-                                  height: 3,
-                                  margin: const EdgeInsets.symmetric(vertical: 3),
-                                  decoration: BoxDecoration(
-                                    color: Colors.white.withOpacity(0.7),
-                                    borderRadius: BorderRadius.circular(2),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          
-                          // Left green circle
-                          Positioned(
-                            left: 18,
-                            top: 38,
-                            child: Container(
-                              width: 22,
-                              height: 22,
-                              decoration: const BoxDecoration(
-                                color: Color(0xFF66D9AE),
-                                shape: BoxShape.circle,
-                              ),
-                            ),
-                          ),
-                          
-                          // Right blue circle
-                          Positioned(
-                            right: 18,
-                            bottom: 30,
-                            child: Container(
-                              width: 26,
-                              height: 26,
-                              decoration: const BoxDecoration(
-                                color: Color(0xFF90CAF9),
-                                shape: BoxShape.circle,
-                              ),
-                              child: const Icon(
-                                Icons.check,
-                                color: Colors.white,
-                                size: 16,
-                              ),
-                            ),
-                          ),
-                          
-                          // Small orange dot top
-                          Positioned(
-                            top: 22,
-                            right: 32,
-                            child: Container(
-                              width: 8,
-                              height: 8,
-                              decoration: const BoxDecoration(
-                                color: Color(0xFFFFB74D),
-                                shape: BoxShape.circle,
-                              ),
-                            ),
-                          ),
-                          
-                          // Small dot bottom
-                          Positioned(
-                            bottom: 20,
-                            left: 38,
-                            child: Container(
-                              width: 6,
-                              height: 6,
-                              decoration: BoxDecoration(
-                                color: Colors.grey[400],
-                                shape: BoxShape.circle,
-                              ),
-                            ),
+                          const SizedBox(height: 32),
+                          AuthPrimaryButton(
+                            label: 'Continue',
+                            height: 58,
+                            radius: 29,
+                            fontSize: 17,
+                            enabled: !_isLoading,
+                            isLoading: _isLoading,
+                            inactiveBackground: const Color(0xFFE0E0E0),
+                            inactiveTextColor: const Color(0xFFAAAAAA),
+                            onPressed: _handleContinue,
                           ),
                         ],
                       ),
                     ),
-                  ),
-                ],
+                    Positioned(
+                      top: -100,
+                      child: Image.asset(
+                        'assets/images/all_icons/forgot_password_code.png',
+                        width: 140,
+                        height: 220,
+                        fit: BoxFit.contain,
+                      ),
+                    ),
+                  ],
+                ),
               ),
+            ),
+            const Positioned(
+              top: 20,
+              left: 24,
+              child: AuthBackButton(),
             ),
           ],
         ),
@@ -306,18 +229,19 @@ class _VerificationCodePageState extends State<VerificationCodePage> {
     );
   }
 
-  Widget _buildOTPBox(int index) {
+  Widget _buildCodeBox(int index) {
     return Container(
-      width: 60,
-      height: 60,
+      width: 44,
+      height: 56,
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: Colors.grey[300]!,
+          color: const Color(0xFFE8E8E8),
           width: 1.5,
         ),
       ),
+      alignment: Alignment.center,
       child: TextField(
         controller: _controllers[index],
         focusNode: _focusNodes[index],
@@ -325,74 +249,23 @@ class _VerificationCodePageState extends State<VerificationCodePage> {
         keyboardType: TextInputType.number,
         maxLength: 1,
         style: const TextStyle(
-          fontSize: 24,
-          fontWeight: FontWeight.w600,
+          fontSize: 22,
+          fontWeight: FontWeight.w700,
           color: Colors.black,
         ),
         decoration: const InputDecoration(
           counterText: '',
           border: InputBorder.none,
-          contentPadding: EdgeInsets.zero,
+          isDense: true,
         ),
         onChanged: (value) {
-          if (value.isNotEmpty && index < 3) {
+          setState(() {});
+          if (value.isNotEmpty && index < 5) {
             _focusNodes[index + 1].requestFocus();
           } else if (value.isEmpty && index > 0) {
             _focusNodes[index - 1].requestFocus();
           }
         },
-      ),
-    );
-  }
-
-  Widget _buildContinueButton() {
-    bool isCodeComplete = _isCodeComplete();
-    
-    return Container(
-      width: double.infinity,
-      height: 56,
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: isCodeComplete 
-              ? [const Color(0xFFD4A441), const Color(0xFFD4A441)]
-              : [Colors.grey[300]!, Colors.grey[300]!],
-        ),
-        borderRadius: BorderRadius.circular(28),
-        boxShadow: isCodeComplete ? [
-          BoxShadow(
-            color: const Color(0xFFD4A441).withOpacity(0.3),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
-          ),
-        ] : [],
-      ),
-      child: ElevatedButton(
-        onPressed: isCodeComplete ? () {
-          // Validate OTP code
-          String code = _controllers.map((c) => c.text).join();
-          if (code.length == 4) {
-            Navigator.push(
-              context,
-              MaterialPageRoute(builder: (context) => const ResetPasswordPage()),
-            );
-          }
-        } : null,
-        style: ElevatedButton.styleFrom(
-          backgroundColor: Colors.transparent,
-          shadowColor: Colors.transparent,
-          disabledBackgroundColor: Colors.transparent,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(28),
-          ),
-        ),
-        child: Text(
-          'Continue',
-          style: TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.w600,
-            color: isCodeComplete ? Colors.white : Colors.grey[500],
-          ),
-        ),
       ),
     );
   }

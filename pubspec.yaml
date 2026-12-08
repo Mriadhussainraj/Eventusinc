@@ -16,6 +16,7 @@ dependencies:
 
 
   cupertino_icons: ^1.0.8
+  http: ^1.6.0
 
 dev_dependencies:
   flutter_test:
@@ -32,7 +33,6 @@ flutter:
 
  
   assets:
-     - assets/images/logo.png
-     - assets/images/onbording1.png
-     - assets/images/onbording2.png
-     - assets/images/onbording3.png
+     - assets/icons/
+     - assets/images/
+     - assets/images/all_icons/

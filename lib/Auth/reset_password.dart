@@ -1,297 +1,287 @@
 import 'package:flutter/material.dart';
-
-void main() => runApp(const MyApp());
-
-class MyApp extends StatelessWidget {
-  const MyApp({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Reset Password',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        primarySwatch: Colors.blue,
-        scaffoldBackgroundColor: const Color(0xFFEFEFEF),
-      ),
-      home: const ResetPasswordPage(),
-    );
-  }
-}
+import '../core/services/auth_api.dart';
+import 'auth_shared.dart';
 
 class ResetPasswordPage extends StatefulWidget {
-  const ResetPasswordPage({super.key});
+  const ResetPasswordPage({super.key, this.email = '', this.otp = ''});
+
+  final String email;
+  final String otp;
 
   @override
   State<ResetPasswordPage> createState() => _ResetPasswordPageState();
 }
 
 class _ResetPasswordPageState extends State<ResetPasswordPage> {
-  bool _isPassword1Visible = false;
-  bool _isPassword2Visible = false;
+  bool _isNewPasswordVisible = false;
+  bool _isConfirmPasswordVisible = false;
   bool _isSubmitting = false;
+
   final _newPasswordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
 
+  bool get _isFormValid =>
+      _newPasswordController.text.trim().isNotEmpty &&
+      _confirmPasswordController.text.trim().isNotEmpty &&
+      _newPasswordController.text == _confirmPasswordController.text;
+
+  @override
+  void dispose() {
+    _newPasswordController.dispose();
+    _confirmPasswordController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _handleSubmit() async {
+    final newPassword = _newPasswordController.text;
+    final confirmPassword = _confirmPasswordController.text;
+    if (newPassword.length < 6) {
+      showAuthAlert(
+        context,
+        'Error',
+        'Password must be at least 6 characters',
+      );
+      return;
+    }
+    if (newPassword != confirmPassword) {
+      showAuthAlert(context, 'Error', 'Passwords do not match');
+      return;
+    }
+    if (!_isFormValid) return;
+
+    setState(() => _isSubmitting = true);
+    try {
+      await AuthApi.resetPassword(widget.email, widget.otp, newPassword);
+      if (!mounted) return;
+      showAuthAlert(
+        context,
+        'Success',
+        'Password has been reset successfully!',
+        onOk: () => Navigator.of(context).popUntil((route) => route.isFirst),
+      );
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      showAuthAlert(context, 'Error', e.message);
+    } catch (_) {
+      if (!mounted) return;
+      showAuthAlert(context, 'Error', 'Failed to reset password');
+    } finally {
+      if (mounted) setState(() => _isSubmitting = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final screenWidth = MediaQuery.sizeOf(context).width;
+
     return Scaffold(
-      backgroundColor: const Color(0xFFEFEFEF),
+      backgroundColor: const Color(0xFFF5F5F5),
       body: SafeArea(
-        child: SingleChildScrollView(
-          child: Column(
-            children: [
-              // Back Button
-              Padding(
-                padding: const EdgeInsets.only(left: 24, top: 20, right: 24),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Container(
-                    height: 40,
-                    width: 40,
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: IconButton(
-                      icon: const Icon(Icons.arrow_back, color: Colors.black, size: 20),
-                      padding: EdgeInsets.zero,
-                      onPressed: () => Navigator.pop(context),
-                    ),
-                  ),
-                ),
-              ),
-
-              const SizedBox(height: 40),
-
-              // Main Card with Icon
-              Stack(
-                clipBehavior: Clip.none,
-                alignment: Alignment.topCenter,
-                children: [
-                  // White Card Container
-                  Container(
-                    margin: const EdgeInsets.symmetric(horizontal: 24),
-                    padding: const EdgeInsets.fromLTRB(32, 95, 32, 40),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(24),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withOpacity(0.03),
-                          blurRadius: 10,
-                          offset: const Offset(0, 4),
-                        ),
-                      ],
-                    ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        // Title
-                        const Text(
-                          'Reset Password',
-                          style: TextStyle(
-                            fontSize: 22,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.black,
+        child: Stack(
+          children: [
+            Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.only(top: 90, bottom: 24),
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  alignment: Alignment.topCenter,
+                  children: [
+                    Container(
+                      width: screenWidth - 48,
+                      padding: const EdgeInsets.fromLTRB(28, 130, 28, 60),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(32),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.06),
+                            blurRadius: 16,
+                            offset: const Offset(0, 8),
                           ),
-                        ),
-                        const SizedBox(height: 8),
-                        
-                        // Subtitle
-                        Text(
-                          "Set a name for your profile, here's",
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 14,
-                            color: Colors.grey[600],
-                            height: 1.5,
-                          ),
-                        ),
-                        
-                        const SizedBox(height: 32),
-
-                        // New Password Field
-                        _buildPasswordSection(
-                          'New Password',
-                          _newPasswordController,
-                          _isPassword1Visible,
-                          () => setState(() => _isPassword1Visible = !_isPassword1Visible),
-                        ),
-
-                        const SizedBox(height: 20),
-
-                        // Confirm Password Field
-                        _buildPasswordSection(
-                          'Confirm Password',
-                          _confirmPasswordController,
-                          _isPassword2Visible,
-                          () => setState(() => _isPassword2Visible = !_isPassword2Visible),
-                        ),
-
-                        const SizedBox(height: 32),
-
-                        // Submit Button
-                        _buildSubmitButton(),
-                      ],
-                    ),
-                  ),
-
-                  // Top Icon/Illustration
-                  Positioned(
-                    top: -50,
-                    child: Container(
-                      width: 120,
-                      height: 120,
-                      decoration: const BoxDecoration(
-                        color: Color(0xFFFFF9E6),
-                        shape: BoxShape.circle,
+                        ],
                       ),
-                      child: Stack(
-                        alignment: Alignment.center,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          // Shield background
-                          const Icon(
-                            Icons.shield,
-                            size: 70,
-                            color: Color(0xFFD4A441),
-                          ),
-                          // User avatar in center
-                          Positioned(
-                            top: 42,
-                            child: Container(
-                              width: 32,
-                              height: 32,
-                              decoration: const BoxDecoration(
-                                color: Color(0xFF7DD3C0),
-                                shape: BoxShape.circle,
-                              ),
-                              child: const Icon(
-                                Icons.person,
-                                color: Colors.white,
-                                size: 20,
-                              ),
+                          const Text(
+                            'Reset Password',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 24,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.black,
                             ),
                           ),
-                          // Key icon bottom right
-                          Positioned(
-                            bottom: 12,
-                            right: 12,
-                            child: Container(
-                              padding: const EdgeInsets.all(6),
-                              decoration: const BoxDecoration(
-                                color: Color(0xFFB3E5FC),
-                                shape: BoxShape.circle,
-                              ),
-                              child: const Icon(
-                                Icons.vpn_key,
-                                size: 14,
-                                color: Color(0xFF4FC3F7),
-                              ),
+                          const SizedBox(height: 12),
+                          const Text(
+                            "Set a name for your profile, here's\nthe password",
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 14,
+                              color: Color(0xFF999999),
+                              height: 1.5,
                             ),
                           ),
-                          // Small lines/decorations
-                          Positioned(
-                            left: 20,
-                            top: 35,
+                          const SizedBox(height: 40),
+                          _buildPasswordField(
+                            label: 'New Password',
+                            controller: _newPasswordController,
+                            visible: _isNewPasswordVisible,
+                            onToggle: () => setState(
+                              () =>
+                                  _isNewPasswordVisible = !_isNewPasswordVisible,
+                            ),
+                          ),
+                          const SizedBox(height: 24),
+                          _buildPasswordField(
+                            label: 'Confirm Password',
+                            controller: _confirmPasswordController,
+                            visible: _isConfirmPasswordVisible,
+                            onToggle: () => setState(
+                              () => _isConfirmPasswordVisible =
+                                  !_isConfirmPasswordVisible,
+                            ),
+                          ),
+                          const SizedBox(height: 32),
+                          GestureDetector(
+                            onTap: !_isSubmitting ? _handleSubmit : null,
                             child: Container(
-                              width: 3,
-                              height: 12,
+                              width: double.infinity,
+                              height: 58,
                               decoration: BoxDecoration(
-                                color: Colors.grey[300],
-                                borderRadius: BorderRadius.circular(2),
+                                color: const Color(0xFFD4A441),
+                                borderRadius: BorderRadius.circular(29),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: const Color(0xFFD4A441)
+                                        .withValues(alpha: 0.25),
+                                    blurRadius: 12,
+                                    offset: const Offset(0, 6),
+                                  ),
+                                ],
                               ),
-                            ),
-                          ),
-                          Positioned(
-                            left: 15,
-                            top: 40,
-                            child: Container(
-                              width: 3,
-                              height: 8,
-                              decoration: BoxDecoration(
-                                color: Colors.grey[300],
-                                borderRadius: BorderRadius.circular(2),
-                              ),
+                              alignment: Alignment.center,
+                              child: _isSubmitting
+                                  ? Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: const [
+                                        SizedBox(
+                                          width: 18,
+                                          height: 18,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            color: Colors.white,
+                                          ),
+                                        ),
+                                        SizedBox(width: 8),
+                                        Text(
+                                          'Submitting',
+                                          style: TextStyle(
+                                            fontSize: 17,
+                                            fontWeight: FontWeight.w600,
+                                            color: Colors.white,
+                                          ),
+                                        ),
+                                      ],
+                                    )
+                                  : const Text(
+                                      'Submit',
+                                      style: TextStyle(
+                                        fontSize: 17,
+                                        fontWeight: FontWeight.w600,
+                                        color: Colors.white,
+                                      ),
+                                    ),
                             ),
                           ),
                         ],
                       ),
                     ),
-                  ),
-                ],
+                    Positioned(
+                      top: -100,
+                      child: Image.asset(
+                        'assets/images/all_icons/reset_password.png',
+                        width: 140,
+                        height: 220,
+                        fit: BoxFit.contain,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ],
-          ),
+            ),
+            const Positioned(
+              top: 20,
+              left: 24,
+              child: AuthBackButton(),
+            ),
+          ],
         ),
       ),
     );
   }
 
-  Widget _buildPasswordSection(
-    String label,
-    TextEditingController controller,
-    bool isVisible,
-    VoidCallback onToggle,
-  ) {
+  Widget _buildPasswordField({
+    required String label,
+    required TextEditingController controller,
+    required bool visible,
+    required VoidCallback onToggle,
+  }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
           label,
           style: const TextStyle(
-            fontSize: 14,
+            fontSize: 15,
             fontWeight: FontWeight.w600,
             color: Colors.black,
           ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 10),
         Container(
-          height: 56,
+          height: 58,
+          padding: const EdgeInsets.symmetric(horizontal: 20),
           decoration: BoxDecoration(
-            color: const Color(0xFFF9F9F9),
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: Colors.grey[200]!,
-              width: 1,
-            ),
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(29),
+            border: Border.all(color: const Color(0xFFE8E8E8), width: 1.5),
           ),
           child: Row(
             children: [
-              Padding(
-                padding: const EdgeInsets.only(left: 16, right: 12),
-                child: Icon(
-                  Icons.vpn_key_outlined,
-                  color: Colors.grey[400],
-                  size: 20,
-                ),
+              Image.asset(
+                'assets/images/all_icons/key.png',
+                width: 20,
+                height: 20,
+                color: const Color(0xFFAAAAAA),
+                fit: BoxFit.contain,
               ),
+              const SizedBox(width: 12),
               Expanded(
                 child: TextField(
                   controller: controller,
-                  obscureText: !isVisible,
-                  style: const TextStyle(
-                    fontSize: 16,
-                    letterSpacing: 2,
-                  ),
+                  obscureText: !visible,
+                  onChanged: (_) => setState(() {}),
+                  style: const TextStyle(fontSize: 15, color: Colors.black),
                   decoration: const InputDecoration(
+                    hintText: '••••••••',
+                    hintStyle: TextStyle(color: Color(0xFFC4C4C4)),
                     border: InputBorder.none,
-                    hintText: '•••••••',
-                    hintStyle: TextStyle(
-                      fontSize: 20,
-                      letterSpacing: 4,
-                    ),
+                    isDense: true,
                   ),
                 ),
               ),
-              Padding(
-                padding: const EdgeInsets.only(right: 16, left: 12),
-                child: GestureDetector(
-                  onTap: onToggle,
-                  child: Icon(
-                    isVisible ? Icons.visibility_outlined : Icons.visibility_off_outlined,
-                    color: Colors.grey[400],
-                    size: 20,
+              GestureDetector(
+                onTap: onToggle,
+                child: Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: Image.asset(
+                    'assets/images/all_icons/eye.png',
+                    width: 20,
+                    height: 20,
+                    color: const Color(0xFFAAAAAA),
+                    fit: BoxFit.contain,
                   ),
                 ),
               ),
@@ -300,68 +290,5 @@ class _ResetPasswordPageState extends State<ResetPasswordPage> {
         ),
       ],
     );
-  }
-
-  Widget _buildSubmitButton() {
-    return GestureDetector(
-      onTap: () {
-        setState(() => _isSubmitting = true);
-        // Simulate API call
-        Future.delayed(const Duration(seconds: 2), () {
-          if (mounted) {
-            setState(() => _isSubmitting = false);
-            // Navigate or show success
-          }
-        });
-      },
-      child: Container(
-        width: double.infinity,
-        height: 56,
-        decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            colors: [Color(0xFFD4A441), Color(0xFFD4A441)],
-          ),
-          borderRadius: BorderRadius.circular(28),
-          boxShadow: [
-            BoxShadow(
-              color: const Color(0xFFD4A441).withOpacity(0.3),
-              blurRadius: 12,
-              offset: const Offset(0, 4),
-            ),
-          ],
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            if (_isSubmitting) ...[
-              const SizedBox(
-                width: 20,
-                height: 20,
-                child: CircularProgressIndicator(
-                  color: Colors.white,
-                  strokeWidth: 2.5,
-                ),
-              ),
-              const SizedBox(width: 12),
-            ],
-            const Text(
-              'Submiting',
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 16,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  @override
-  void dispose() {
-    _newPasswordController.dispose();
-    _confirmPasswordController.dispose();
-    super.dispose();
   }
 }
