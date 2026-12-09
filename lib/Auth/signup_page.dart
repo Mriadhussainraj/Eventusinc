@@ -15,6 +15,9 @@ class _SignUpPageState extends State<SignUpPage> {
   bool _isConfirmPasswordVisible = false;
   bool _agreeToTerms = false;
   bool _isLoading = false;
+  bool _isGoogleLoading = false;
+
+  bool get _isBusy => _isLoading || _isGoogleLoading;
 
   final _nameController = TextEditingController();
   final _emailController = TextEditingController();
@@ -269,7 +272,7 @@ class _SignUpPageState extends State<SignUpPage> {
               // Sign Up Button
               AuthPrimaryButton(
                 label: 'Sign Up',
-                enabled: !_isLoading,
+                enabled: !_isBusy,
                 isLoading: _isLoading,
                 onPressed: _handleSignUp,
               ),
@@ -298,7 +301,22 @@ class _SignUpPageState extends State<SignUpPage> {
               ),
               const SizedBox(height: 24),
 
-              const AuthSocialButtonsRow(spacing: 20),
+              AuthSocialButtonsRow(
+                spacing: 20,
+                isGoogleLoading: _isGoogleLoading,
+                onGoogleTap: _isBusy
+                    ? null
+                    : () => performGoogleAuth(
+                        context,
+                        setLoading: (loading) {
+                          if (mounted) {
+                            setState(() => _isGoogleLoading = loading);
+                          }
+                        },
+                      ),
+                onAppleTap:
+                    _isBusy ? null : () => showAppleSignInUnavailable(context),
+              ),
               const SizedBox(height: 40),
 
               Wrap(

@@ -16,8 +16,11 @@ class _LoginPageState extends State<LoginPage> {
   bool _isPasswordVisible = false;
   bool _rememberMe = false;
   bool _isLoading = false;
+  bool _isGoogleLoading = false;
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
+
+  bool get _isBusy => _isLoading || _isGoogleLoading;
 
   bool get _isFormValid =>
       _emailController.text.trim().isNotEmpty &&
@@ -255,14 +258,29 @@ class _LoginPageState extends State<LoginPage> {
               // Login Button
               AuthPrimaryButton(
                 label: 'Login',
-                enabled: !_isLoading,
+                enabled: !_isBusy,
                 isLoading: _isLoading,
                 onPressed: _handleLogin,
               ),
               const SizedBox(height: 40),
 
               // Social Buttons
-              const AuthSocialButtonsRow(spacing: 24),
+              AuthSocialButtonsRow(
+                spacing: 24,
+                isGoogleLoading: _isGoogleLoading,
+                onGoogleTap: _isBusy
+                    ? null
+                    : () => performGoogleAuth(
+                        context,
+                        setLoading: (loading) {
+                          if (mounted) {
+                            setState(() => _isGoogleLoading = loading);
+                          }
+                        },
+                      ),
+                onAppleTap:
+                    _isBusy ? null : () => showAppleSignInUnavailable(context),
+              ),
               const SizedBox(height: 60),
 
               // Sign Up Link

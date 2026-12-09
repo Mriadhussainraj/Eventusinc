@@ -1,0 +1,55 @@
+{
+  "project_info": {
+    "project_number": "806081485924",
+    "firebase_url": "https://eventus-dispatch-zjkgw0-default-rtdb.firebaseio.com",
+    "project_id": "eventus-dispatch-zjkgw0",
+    "storage_bucket": "eventus-dispatch-zjkgw0.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:806081485924:android:d526b4587544ead1435371",
+        "android_client_info": {
+          "package_name": "com.example.eventusinc"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "806081485924-q3kpdk799rgc8ij7dt1plqiceve1n09g.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.eventusinc",
+            "certificate_hash": "92a91566ee841aeab7d776d9f602e3a92d6ab555"
+          }
+        },
+        {
+          "client_id": "806081485924-m1mvc4iqam029p4q7ng70rus3fo4makl.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBDpd9a6F5JeQSmyfVnhp24v6CoVevb1HY"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "806081485924-m1mvc4iqam029p4q7ng70rus3fo4makl.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "806081485924-n12rsrtl015cbrv83dq3njhns9amd0as.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.example.eventusinc"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

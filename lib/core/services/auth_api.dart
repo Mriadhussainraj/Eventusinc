@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'auth_storage.dart';
 
@@ -16,17 +15,19 @@ class ApiException implements Exception {
 }
 
 class AuthApi {
-  static String get baseUrl {
-    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-      return 'http://10.0.2.2:5000/api';
-    }
-    return 'http://localhost:5000/api';
-  }
+  static const String defaultBaseUrl =
+      'https://eventusinc-backend.onrender.com/api';
+
+  static String get baseUrl => const String.fromEnvironment(
+    'API_BASE_URL',
+    defaultValue: defaultBaseUrl,
+  );
 
   static Future<Map<String, dynamic>> _post(
     String endpoint,
-    Map<String, dynamic> body,
-  ) async {
+    Map<String, dynamic> body, {
+    Duration timeout = const Duration(seconds: 45),
+  }) async {
     final stored = await AuthStorage.getAuthData();
     final headers = <String, String>{
       'Content-Type': 'application/json',
@@ -38,7 +39,7 @@ class AuthApi {
       final uri = Uri.parse('$baseUrl$endpoint');
       final response = await http
           .post(uri, headers: headers, body: jsonEncode(body))
-          .timeout(const Duration(seconds: 15));
+          .timeout(timeout);
 
       final dynamic decoded =
           response.body.isNotEmpty ? jsonDecode(response.body) : <String, dynamic>{};
@@ -100,9 +101,31 @@ class AuthApi {
     });
   }
 
+  static Future<Map<String, dynamic>> socialLogin({
+    required String provider,
+    required String email,
+    required String name,
+    required String socialId,
+    required String role,
+    bool rememberMe = true,
+  }) {
+    return _post('/auth/social', {
+      'provider': provider,
+      'email': email,
+      'name': name,
+      'socialId': socialId,
+      'role': role,
+      'rememberMe': rememberMe,
+    });
+  }
+
   static Future<void> logout() async {
     try {
-      await _post('/auth/logout', <String, dynamic>{});
+      await _post(
+        '/auth/logout',
+        <String, dynamic>{},
+        timeout: const Duration(seconds: 5),
+      );
     } catch (_) {
       // Best-effort backend session cleanup on logout
     }

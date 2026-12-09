@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../core/auth/auth_controller.dart';
+import '../core/services/google_auth_service.dart';
 
 class AuthBackButton extends StatelessWidget {
   const AuthBackButton({super.key});
@@ -184,9 +186,18 @@ class AuthPrimaryButton extends StatelessWidget {
 }
 
 class AuthSocialButtonsRow extends StatelessWidget {
-  const AuthSocialButtonsRow({super.key, required this.spacing});
+  const AuthSocialButtonsRow({
+    super.key,
+    required this.spacing,
+    this.onGoogleTap,
+    this.onAppleTap,
+    this.isGoogleLoading = false,
+  });
 
   final double spacing;
+  final VoidCallback? onGoogleTap;
+  final VoidCallback? onAppleTap;
+  final bool isGoogleLoading;
 
   @override
   Widget build(BuildContext context) {
@@ -194,24 +205,39 @@ class AuthSocialButtonsRow extends StatelessWidget {
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
         _SocialButton(
-          child: Image.network(
-            'https://www.google.com/images/branding/googleg/1x/googleg_standard_color_128dp.png',
-            width: 28,
-            height: 28,
-            fit: BoxFit.contain,
-            errorBuilder: (_, _, _) => const Text(
-              'G',
-              style: TextStyle(
-                fontSize: 24,
-                fontWeight: FontWeight.bold,
-                color: Color(0xFF4285F4),
-              ),
-            ),
-          ),
+          key: const Key('google_sign_in_button'),
+          tooltip: 'Sign in with Google',
+          onTap: isGoogleLoading ? null : onGoogleTap,
+          child: isGoogleLoading
+              ? const SizedBox(
+                  width: 24,
+                  height: 24,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.5,
+                    color: Color(0xFFD4A441),
+                  ),
+                )
+              : Image.network(
+                  'https://www.google.com/images/branding/googleg/1x/googleg_standard_color_128dp.png',
+                  width: 28,
+                  height: 28,
+                  fit: BoxFit.contain,
+                  errorBuilder: (_, _, _) => const Text(
+                    'G',
+                    style: TextStyle(
+                      fontSize: 24,
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFF4285F4),
+                    ),
+                  ),
+                ),
         ),
         SizedBox(width: spacing),
-        const _SocialButton(
-          child: Icon(Icons.apple, size: 30, color: Colors.black),
+        _SocialButton(
+          key: const Key('apple_sign_in_button'),
+          tooltip: 'Sign in with Apple',
+          onTap: onAppleTap,
+          child: const Icon(Icons.apple, size: 30, color: Colors.black),
         ),
       ],
     );
@@ -219,24 +245,73 @@ class AuthSocialButtonsRow extends StatelessWidget {
 }
 
 class _SocialButton extends StatelessWidget {
-  const _SocialButton({required this.child});
+  const _SocialButton({
+    super.key,
+    required this.child,
+    this.onTap,
+    this.tooltip,
+  });
 
   final Widget child;
+  final VoidCallback? onTap;
+  final String? tooltip;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: 64,
-      height: 64,
-      decoration: BoxDecoration(
-        color: Colors.white,
-        shape: BoxShape.circle,
-        border: Border.all(color: const Color(0xFFE8E8E8), width: 1),
+    final button = Material(
+      color: Colors.white,
+      shape: const CircleBorder(
+        side: BorderSide(color: Color(0xFFE8E8E8), width: 1),
       ),
-      alignment: Alignment.center,
-      child: child,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: onTap,
+        child: SizedBox(
+          width: 64,
+          height: 64,
+          child: Center(child: child),
+        ),
+      ),
+    );
+    if (tooltip == null) return button;
+    return Semantics(
+      button: true,
+      label: tooltip,
+      child: button,
     );
   }
+}
+
+/// Shared Google Sign-In handler used by both LoginPage and SignUpPage.
+Future<void> performGoogleAuth(
+  BuildContext context, {
+  required ValueChanged<bool> setLoading,
+}) async {
+  setLoading(true);
+  try {
+    await context.auth.signInWithGoogle();
+  } on GoogleAuthException catch (e) {
+    if (!context.mounted) return;
+    showAuthAlert(context, 'Google Sign-In Failed', e.message);
+  } catch (_) {
+    if (!context.mounted) return;
+    showAuthAlert(
+      context,
+      'Google Sign-In Failed',
+      'Unable to sign in with Google right now. Please try again.',
+    );
+  } finally {
+    setLoading(false);
+  }
+}
+
+void showAppleSignInUnavailable(BuildContext context) {
+  showAuthAlert(
+    context,
+    'Apple Sign-In',
+    'Apple Sign-In is only available on Apple devices. Please use Google Sign-In or Email & Password.',
+  );
 }
 
 void showAuthAlert(

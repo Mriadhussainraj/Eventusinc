@@ -1,6 +1,18 @@
 import 'package:flutter/material.dart';
 import '../services/auth_api.dart';
 import '../services/auth_storage.dart';
+import '../services/google_auth_service.dart';
+
+typedef GoogleSignInHandler = Future<GoogleAuthResult?> Function();
+typedef GoogleSignOutHandler = Future<void> Function();
+typedef SocialLoginSyncHandler = Future<Map<String, dynamic>> Function({
+  required String provider,
+  required String email,
+  required String name,
+  required String socialId,
+  required String role,
+  bool rememberMe,
+});
 
 /// User roles supported by `src/navigation/AuthContext.tsx`.
 class UserRole {
@@ -13,7 +25,16 @@ class UserRole {
 }
 
 class AuthController extends ChangeNotifier {
-  AuthController({this.persistSession = true}) {
+  AuthController({
+    this.persistSession = true,
+    GoogleSignInHandler? googleSignInHandler,
+    GoogleSignOutHandler? googleSignOutHandler,
+    SocialLoginSyncHandler? socialLoginSyncHandler,
+  }) : _googleSignIn = googleSignInHandler ?? GoogleAuthService.signInWithGoogle,
+       _googleSignOut = googleSignOutHandler ?? GoogleAuthService.signOut,
+       _socialLoginSync =
+           socialLoginSyncHandler ??
+           (googleSignInHandler == null ? AuthApi.socialLogin : null) {
     if (persistSession) {
       _loadStoredAuth();
     } else {
@@ -22,6 +43,9 @@ class AuthController extends ChangeNotifier {
   }
 
   final bool persistSession;
+  final GoogleSignInHandler _googleSignIn;
+  final GoogleSignOutHandler _googleSignOut;
+  final SocialLoginSyncHandler? _socialLoginSync;
   bool _isAuthenticated = false;
   String? _userRole;
   Map<String, dynamic>? _user;
@@ -64,13 +88,75 @@ class AuthController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Signs in via Google + Firebase Auth and syncs the session with the backend.
+  Future<bool> signInWithGoogle() async {
+    final result = await _googleSignIn();
+    if (result == null) return false;
+
+    final selectedRole = _userRole ?? UserRole.driver;
+    Map<String, dynamic> resolvedUser = result.user;
+    String resolvedToken = result.idToken;
+
+    final syncHandler = _socialLoginSync;
+    final email = result.user['email']?.toString() ?? '';
+    if (syncHandler != null && email.isNotEmpty) {
+      try {
+        final response = await syncHandler(
+          provider: 'google',
+          email: email,
+          name: result.user['name']?.toString() ?? email.split('@').first,
+          socialId: result.user['uid']?.toString() ??
+              result.user['_id']?.toString() ??
+              '',
+          role: selectedRole,
+          rememberMe: true,
+        );
+        final backendToken =
+            response['token']?.toString() ??
+            response['accessToken']?.toString() ??
+            '';
+        final backendUser = response['user'] is Map<String, dynamic>
+            ? Map<String, dynamic>.from(response['user'] as Map)
+            : null;
+        final backendRole = backendUser?['role']?.toString();
+        if (backendRole != null &&
+            backendRole != UserRole.driver &&
+            backendRole != UserRole.ownerOperator) {
+          throw GoogleAuthException(
+            'Please use the Admin Web Portal to sign in with an $backendRole account.',
+          );
+        }
+        if (backendToken.isNotEmpty) {
+          resolvedToken = backendToken;
+        }
+        if (backendUser != null) {
+          resolvedUser = <String, dynamic>{
+            ...result.user,
+            ...backendUser,
+            'provider': 'google',
+          };
+        }
+      } on ApiException catch (e) {
+        if (!e.isNetworkError) {
+          throw GoogleAuthException(e.message);
+        }
+        // Keep Firebase Google session if backend is temporarily unreachable.
+      }
+    }
+
+    await login(resolvedUser, resolvedToken);
+    return true;
+  }
+
   Future<void> logout() async {
     if (persistSession &&
         _token != null &&
         _token!.isNotEmpty &&
-        !_token!.endsWith('-preview-token')) {
+        !_token!.endsWith('-preview-token') &&
+        !_token!.startsWith('firebase-google-')) {
       await AuthApi.logout();
     }
+    await _googleSignOut();
     if (persistSession) {
       await AuthStorage.clearAuthData();
     }
