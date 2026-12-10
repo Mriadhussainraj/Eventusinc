@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/services/portal_api.dart';
 import '../../../core/theme/theme_controller.dart';
 import '../../../core/widgets/global_header.dart';
 
@@ -22,10 +23,50 @@ class _OwnerSettingsScreenState extends State<OwnerSettingsScreen> {
   bool _smsEnabled = false;
 
   bool _twoFactorAuth = false;
+  String _lastChangedLabel = 'Not changed yet';
+  String _activeSessionsLabel = '0 devices currently logged in';
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSettings();
+  }
+
+  Future<void> _loadSettings() async {
+    try {
+      final res = await PortalApi.get('/owner/settings');
+      if (!mounted) return;
+      final s = res['settings'] is Map ? res['settings'] as Map : res;
+      final notifs = s['notifications'] is Map ? s['notifications'] as Map : const {};
+      final ch = s['deliveryChannels'] is Map ? s['deliveryChannels'] as Map : const {};
+      final sec = s['security'] is Map ? s['security'] as Map : const {};
+      setState(() {
+        _loadNotifications = notifs['loadNotifications'] ?? _loadNotifications;
+        _paymentNotifications = notifs['paymentNotifications'] ?? _paymentNotifications;
+        _complianceAlerts = notifs['complianceAlerts'] ?? _complianceAlerts;
+        _systemNotifications = notifs['systemNotifications'] ?? _systemNotifications;
+        _pushEnabled = ch['push'] ?? _pushEnabled;
+        _emailEnabled = ch['email'] ?? _emailEnabled;
+        _smsEnabled = ch['sms'] ?? _smsEnabled;
+        _twoFactorAuth = sec['twoFactorEnabled'] ?? _twoFactorAuth;
+        _lastChangedLabel = sec['lastChangedLabel']?.toString() ?? 'Not changed yet';
+        _activeSessionsLabel = sec['activeSessionsLabel']?.toString() ?? '0 devices currently logged in';
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _saveSettingsPatch(Map<String, dynamic> patch) async {
+    try {
+      await PortalApi.patch('/owner/settings', patch);
+    } catch (_) {}
+  }
 
   void _openChangePasswordModal() {
     bool showCurrent = false;
     bool showNew = false;
+    final currCtrl = TextEditingController();
+    final newCtrl = TextEditingController();
+    final confirmCtrl = TextEditingController();
 
     showDialog<void>(
       context: context,
@@ -67,6 +108,7 @@ class _OwnerSettingsScreenState extends State<OwnerSettingsScreen> {
                     const SizedBox(height: 24),
                     _OwnerPasswordField(
                       label: 'Current Password',
+                      controller: currCtrl,
                       obscure: !showCurrent,
                       onToggle: () =>
                           setModalState(() => showCurrent = !showCurrent),
@@ -74,12 +116,14 @@ class _OwnerSettingsScreenState extends State<OwnerSettingsScreen> {
                     const SizedBox(height: 20),
                     _OwnerPasswordField(
                       label: 'New Password',
+                      controller: newCtrl,
                       obscure: !showNew,
                       onToggle: () => setModalState(() => showNew = !showNew),
                     ),
                     const SizedBox(height: 20),
                     _OwnerPasswordField(
                       label: 'Confirm New Password',
+                      controller: confirmCtrl,
                       obscure: !showNew,
                       onToggle: () => setModalState(() => showNew = !showNew),
                     ),
@@ -122,7 +166,33 @@ class _OwnerSettingsScreenState extends State<OwnerSettingsScreen> {
                                 ),
                                 elevation: 0,
                               ),
-                              onPressed: () => Navigator.of(ctx).pop(),
+                              onPressed: () async {
+                                final curr = currCtrl.text.trim();
+                                final next = newCtrl.text.trim();
+                                final conf = confirmCtrl.text.trim();
+                                if (curr.isEmpty || next.length < 6 || next != conf) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text('Check passwords (min 6 chars and matching).'),
+                                    ),
+                                  );
+                                  return;
+                                }
+                                try {
+                                  await PortalApi.post('/auth/change-password', {
+                                    'currentPassword': curr,
+                                    'newPassword': next,
+                                  });
+                                  if (!ctx.mounted || !mounted) return;
+                                  Navigator.of(ctx).pop();
+                                  setState(() => _lastChangedLabel = 'Last changed today');
+                                } catch (e) {
+                                  if (!mounted) return;
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(content: Text(e.toString())),
+                                  );
+                                }
+                              },
                               icon: const Icon(Icons.save_outlined, size: 18),
                               label: const Text(
                                 'Update Password',
@@ -143,7 +213,11 @@ class _OwnerSettingsScreenState extends State<OwnerSettingsScreen> {
           },
         );
       },
-    );
+    ).whenComplete(() {
+      currCtrl.dispose();
+      newCtrl.dispose();
+      confirmCtrl.dispose();
+    });
   }
 
   @override
@@ -359,30 +433,38 @@ class _OwnerSettingsScreenState extends State<OwnerSettingsScreen> {
                           label: 'Load Notifications',
                           sublabel: 'New loads, assignments, and status updates',
                           value: _loadNotifications,
-                          onChanged: (v) =>
-                              setState(() => _loadNotifications = v),
+                          onChanged: (v) {
+                            setState(() => _loadNotifications = v);
+                            _saveSettingsPatch({'loadNotifications': v});
+                          },
                         ),
                         _NotifSwitchRow(
                           label: 'Payment Notifications',
                           sublabel:
                               'Payouts, invoices, and payment confirmations',
                           value: _paymentNotifications,
-                          onChanged: (v) =>
-                              setState(() => _paymentNotifications = v),
+                          onChanged: (v) {
+                            setState(() => _paymentNotifications = v);
+                            _saveSettingsPatch({'paymentNotifications': v});
+                          },
                         ),
                         _NotifSwitchRow(
                           label: 'Compliance Alerts',
                           sublabel: 'Document expiry, renewal reminders',
                           value: _complianceAlerts,
-                          onChanged: (v) =>
-                              setState(() => _complianceAlerts = v),
+                          onChanged: (v) {
+                            setState(() => _complianceAlerts = v);
+                            _saveSettingsPatch({'complianceAlerts': v});
+                          },
                         ),
                         _NotifSwitchRow(
                           label: 'System Notifications',
                           sublabel: 'Platform updates and maintenance',
                           value: _systemNotifications,
-                          onChanged: (v) =>
-                              setState(() => _systemNotifications = v),
+                          onChanged: (v) {
+                            setState(() => _systemNotifications = v);
+                            _saveSettingsPatch({'systemNotifications': v});
+                          },
                           isLast: true,
                         ),
                         const SizedBox(height: 20),
@@ -400,19 +482,28 @@ class _OwnerSettingsScreenState extends State<OwnerSettingsScreen> {
                           icon: Icons.smartphone_outlined,
                           label: 'Push Notifications',
                           value: _pushEnabled,
-                          onChanged: (v) => setState(() => _pushEnabled = v),
+                          onChanged: (v) {
+                            setState(() => _pushEnabled = v);
+                            _saveSettingsPatch({'push': v});
+                          },
                         ),
                         _ChannelToggleRow(
                           icon: Icons.mail_outline,
                           label: 'Email',
                           value: _emailEnabled,
-                          onChanged: (v) => setState(() => _emailEnabled = v),
+                          onChanged: (v) {
+                            setState(() => _emailEnabled = v);
+                            _saveSettingsPatch({'email': v});
+                          },
                         ),
                         _ChannelToggleRow(
                           icon: Icons.language,
                           label: 'SMS',
                           value: _smsEnabled,
-                          onChanged: (v) => setState(() => _smsEnabled = v),
+                          onChanged: (v) {
+                            setState(() => _smsEnabled = v);
+                            _saveSettingsPatch({'sms': v});
+                          },
                         ),
                       ],
                     ),
@@ -445,7 +536,7 @@ class _OwnerSettingsScreenState extends State<OwnerSettingsScreen> {
                                     ),
                                     const SizedBox(height: 4),
                                     Text(
-                                      'Last changed 30 days ago',
+                                      _lastChangedLabel,
                                       style: TextStyle(
                                         fontSize: 12,
                                         fontWeight: FontWeight.w500,
@@ -495,8 +586,10 @@ class _OwnerSettingsScreenState extends State<OwnerSettingsScreen> {
                               ),
                               Switch(
                                 value: _twoFactorAuth,
-                                onChanged: (v) =>
-                                    setState(() => _twoFactorAuth = v),
+                                onChanged: (v) {
+                                  setState(() => _twoFactorAuth = v);
+                                  _saveSettingsPatch({'twoFactorEnabled': v});
+                                },
                                 activeTrackColor: theme.primary,
                                 activeThumbColor: Colors.white,
                               ),
@@ -522,7 +615,7 @@ class _OwnerSettingsScreenState extends State<OwnerSettingsScreen> {
                                   ),
                                   const SizedBox(height: 4),
                                   Text(
-                                    '2 devices currently logged in',
+                                    _activeSessionsLabel,
                                     style: TextStyle(
                                       fontSize: 12,
                                       fontWeight: FontWeight.w500,
@@ -729,11 +822,13 @@ class _OwnerPasswordField extends StatelessWidget {
     required this.label,
     required this.obscure,
     required this.onToggle,
+    this.controller,
   });
 
   final String label;
   final bool obscure;
   final VoidCallback onToggle;
+  final TextEditingController? controller;
 
   @override
   Widget build(BuildContext context) {
@@ -762,6 +857,7 @@ class _OwnerPasswordField extends StatelessWidget {
             children: [
               Expanded(
                 child: TextField(
+                  controller: controller,
                   obscureText: obscure,
                   style: TextStyle(
                     fontSize: 15,

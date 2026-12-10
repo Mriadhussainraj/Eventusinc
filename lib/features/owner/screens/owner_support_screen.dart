@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import '../../../core/services/portal_api.dart';
 import '../../../core/theme/theme_controller.dart';
+import '../../../core/widgets/empty_state_box.dart';
 import '../../../core/widgets/global_header.dart';
 
 class OwnerSupportScreen extends StatefulWidget {
@@ -14,64 +16,56 @@ class OwnerSupportScreen extends StatefulWidget {
 class _OwnerSupportScreenState extends State<OwnerSupportScreen> {
   final TextEditingController _searchController = TextEditingController();
   int? _expandedIndex;
+  bool _loading = true;
+  String _supportPhone = '';
+  String _supportEmail = '';
+  List<({String question, String answer})> _faqs = [];
+  List<({String id, String title, String status, String date, Color color})>
+      _tickets = [];
 
-  static const List<({String question, String answer})> _faqs = [
-    (
-      question: 'How do I assign a driver to a load?',
-      answer:
-          'Go to the Load Board, select an available load, and click "Assign Driver." You will see a list of available drivers. Select one and confirm the assignment.',
-    ),
-    (
-      question: 'How do I update my insurance documents?',
-      answer:
-          'Navigate to Compliance Status from the sidebar. Click "Upload Document" and select the appropriate document type. Upload your new insurance certificate and set the expiry date.',
-    ),
-    (
-      question: 'When do I receive payments?',
-      answer:
-          'Payments are processed weekly via Stripe ACH transfer. You can view your payout schedule and history in the Earnings & Settlements section.',
-    ),
-    (
-      question: 'How do I add a new driver?',
-      answer:
-          'Go to My Drivers and click "Add Driver." Fill in the driver\'s information including CDL details. They will receive an invitation email to create their account.',
-    ),
-    (
-      question: 'What happens if a delivery fails?',
-      answer:
-          'If a delivery cannot be completed, the driver should update the trip status with notes explaining the issue. Contact dispatch support for rerouting or rescheduling.',
-    ),
-    (
-      question: 'How do I connect my Stripe account?',
-      answer:
-          'Go to Settings > Payment Settings and click "Connect Stripe." You\'ll be redirected to Stripe to complete bank account verification.',
-    ),
-  ];
+  @override
+  void initState() {
+    super.initState();
+    _loadSupport();
+  }
 
-  static const List<({String id, String title, String status, String date, Color color})>
-      _tickets = [
-    (
-      id: 'TK-001',
-      title: 'Payment not received for Load LD-006',
-      status: 'Open',
-      date: 'Feb 16, 2026',
-      color: Color(0xFFEF4444),
-    ),
-    (
-      id: 'TK-002',
-      title: 'Insurance document upload failing',
-      status: 'In Progress',
-      date: 'Feb 14, 2026',
-      color: Color(0xFFF59E0B),
-    ),
-    (
-      id: 'TK-003',
-      title: 'Driver account activation issue',
-      status: 'Resolved',
-      date: 'Feb 10, 2026',
-      color: Color(0xFF10B981),
-    ),
-  ];
+  Color _colorForPriority(String p, String status) {
+    if (status == 'Resolved') return const Color(0xFF10B981);
+    if (p == 'High' || status == 'Open') return const Color(0xFFEF4444);
+    return const Color(0xFFF59E0B);
+  }
+
+  Future<void> _loadSupport() async {
+    try {
+      final res = await PortalApi.get('/owner/support');
+      if (!mounted) return;
+      final contact = res['contact'] is Map ? res['contact'] as Map : const {};
+      final faqs = (res['faqs'] as List?) ?? const [];
+      final tickets = (res['tickets'] as List?) ?? const [];
+      setState(() {
+        _supportPhone = (contact['phone'] ?? '').toString();
+        _supportEmail = (contact['email'] ?? '').toString();
+        _faqs = faqs.whereType<Map>().map((f) => (
+              question: (f['question'] ?? '').toString(),
+              answer: (f['answer'] ?? '').toString(),
+            )).toList();
+        _tickets = tickets.whereType<Map>().map((t) {
+          final status = (t['status'] ?? 'Open').toString();
+          final prio = (t['priority'] ?? 'Medium').toString();
+          return (
+            id: (t['ticketCode'] ?? t['id'] ?? '').toString(),
+            title: (t['subject'] ?? t['title'] ?? '').toString(),
+            status: status,
+            date: (t['createdDateLabel'] ?? t['date'] ?? '').toString(),
+            color: _colorForPriority(prio, status),
+          );
+        }).toList();
+        _loading = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
 
   @override
   void dispose() {
@@ -81,6 +75,8 @@ class _OwnerSupportScreenState extends State<OwnerSupportScreen> {
 
   void _openCreateTicketModal() {
     String priority = 'Medium';
+    final subjectCtrl = TextEditingController();
+    final descCtrl = TextEditingController();
 
     showDialog<void>(
       context: context,
@@ -141,6 +137,7 @@ class _OwnerSupportScreenState extends State<OwnerSupportScreen> {
                       ),
                       alignment: Alignment.center,
                       child: TextField(
+                        controller: subjectCtrl,
                         style: TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.w500,
@@ -248,6 +245,7 @@ class _OwnerSupportScreenState extends State<OwnerSupportScreen> {
                         border: Border.all(color: theme.border),
                       ),
                       child: TextField(
+                        controller: descCtrl,
                         maxLines: null,
                         style: TextStyle(
                           fontSize: 15,
@@ -302,7 +300,33 @@ class _OwnerSupportScreenState extends State<OwnerSupportScreen> {
                                 ),
                                 elevation: 0,
                               ),
-                              onPressed: () => Navigator.of(ctx).pop(),
+                              onPressed: () async {
+                                final subj = subjectCtrl.text.trim();
+                                final desc = descCtrl.text.trim();
+                                if (subj.isEmpty || desc.isEmpty) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text('Subject and description are required'),
+                                    ),
+                                  );
+                                  return;
+                                }
+                                try {
+                                  await PortalApi.post('/owner/support/tickets', {
+                                    'subject': subj,
+                                    'description': desc,
+                                    'priority': priority,
+                                  });
+                                  if (!ctx.mounted || !mounted) return;
+                                  Navigator.of(ctx).pop();
+                                  await _loadSupport();
+                                } catch (e) {
+                                  if (!mounted) return;
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(content: Text(e.toString())),
+                                  );
+                                }
+                              },
                               icon: const Icon(Icons.send, size: 18),
                               label: const Text(
                                 'Submit Ticket',
@@ -323,7 +347,10 @@ class _OwnerSupportScreenState extends State<OwnerSupportScreen> {
           },
         );
       },
-    );
+    ).whenComplete(() {
+      subjectCtrl.dispose();
+      descCtrl.dispose();
+    });
   }
 
   @override
@@ -420,7 +447,7 @@ class _OwnerSupportScreenState extends State<OwnerSupportScreen> {
                               : const Color(0xFFEFF6FF),
                           label: 'Call Support',
                           sub: 'Mon-Fri 8AM-8PM CST',
-                          value: '(800) 555-0199',
+                          value: _supportPhone.isNotEmpty ? _supportPhone : '-',
                         ),
                         const SizedBox(height: 16),
                         _OwnerContactCard(
@@ -433,7 +460,7 @@ class _OwnerSupportScreenState extends State<OwnerSupportScreen> {
                               : const Color(0xFFFFF7ED),
                           label: 'Email Support',
                           sub: 'Response within 24 hours',
-                          value: 'support@eventus.com',
+                          value: _supportEmail.isNotEmpty ? _supportEmail : '-',
                         ),
                         const SizedBox(height: 16),
                         _OwnerContactCard(
@@ -612,18 +639,30 @@ class _OwnerSupportScreenState extends State<OwnerSupportScreen> {
                                   : const Color(0xFF3B82F6),
                             ),
                             const SizedBox(width: 10),
-                            Text(
-                              'My Support Tickets',
-                              style: TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.w900,
-                                color: theme.text,
+                            Expanded(
+                              child: Text(
+                                'My Support Tickets',
+                                style: TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w900,
+                                  color: theme.text,
+                                ),
                               ),
                             ),
                           ],
                         ),
                         const SizedBox(height: 20),
-                        ..._tickets.map((t) {
+                        if (_loading)
+                          const Center(child: CircularProgressIndicator())
+                        else if (_tickets.isEmpty)
+                          const EmptyStateBox(
+                            icon: Icons.confirmation_number_outlined,
+                            title: 'No support tickets yet',
+                            subtitle: 'Create a ticket if you need assistance',
+                            padding: EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+                          )
+                        else
+                          ..._tickets.map((t) {
                           Color badgeBg = theme.background;
                           Color badgeText = theme.textSecondary;
                           if (t.status == 'Open') {

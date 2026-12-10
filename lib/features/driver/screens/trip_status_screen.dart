@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import '../../../core/services/portal_api.dart';
 import '../../../core/theme/theme_controller.dart';
 import '../driver_navigator.dart';
 
 class TripStatusScreen extends StatefulWidget {
-  const TripStatusScreen({super.key, this.onReturnToDashboard});
+  const TripStatusScreen({super.key, this.loadId, this.onReturnToDashboard});
 
+  final String? loadId;
   final VoidCallback? onReturnToDashboard;
 
   @override
@@ -12,15 +14,126 @@ class TripStatusScreen extends StatefulWidget {
 }
 
 class _TripStatusScreenState extends State<TripStatusScreen> {
-  final TextEditingController _noteController = TextEditingController(text: 'H');
-  bool _isUploaded = true;
+  final TextEditingController _noteController = TextEditingController();
+  bool _isUploaded = false;
+  String _podFileName = '';
+  String _podFileSize = '';
+  bool _submitting = false;
 
-  static const List<({String label, bool completed})> _steps = [
-    (label: 'At Pickup\nLocation', completed: true),
-    (label: 'Loaded &\nDeparted', completed: true),
-    (label: 'Arrived at\nDrop-off', completed: true),
-    (label: 'Delivered', completed: false),
+  List<({String key, String label, bool completed})> _steps = const [
+    (key: 'at_pickup', label: 'At Pickup\nLocation', completed: false),
+    (key: 'loaded_departed', label: 'Loaded &\nDeparted', completed: false),
+    (key: 'arrived_dropoff', label: 'Arrived at\nDrop-off', completed: false),
+    (key: 'delivered', label: 'Delivered', completed: false),
   ];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadTripStatus();
+  }
+
+  Future<void> _loadTripStatus() async {
+    final lid = widget.loadId;
+    if (lid == null || lid.isEmpty) return;
+    try {
+      final res = await PortalApi.get('/driver/loads/$lid/trip-status');
+      if (!mounted) return;
+      final stepsRaw = (res['tripSteps'] as List?) ?? const [];
+      final pod = res['podDocument'];
+      final note = (res['deliveryNote'] ?? '').toString();
+      setState(() {
+        if (stepsRaw.isNotEmpty) {
+          _steps = stepsRaw.whereType<Map>().map((s) => (
+                key: (s['key'] ?? '').toString(),
+                label: (s['label'] ?? '').toString(),
+                completed: s['completed'] == true,
+              )).toList();
+        }
+        if (note.isNotEmpty && _noteController.text.isEmpty) {
+          _noteController.text = note;
+        }
+        if (pod is Map && (pod['fileName']?.toString().isNotEmpty ?? false)) {
+          _isUploaded = true;
+          _podFileName = pod['fileName'].toString();
+          _podFileSize = (pod['fileSize'] ?? '').toString();
+        }
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _uploadPod() async {
+    final lid = widget.loadId;
+    if (lid == null || lid.isEmpty) return;
+    final nameController = TextEditingController(text: 'pod_receipt.png');
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Upload Proof of Delivery'),
+        content: TextField(
+          controller: nameController,
+          decoration: const InputDecoration(
+            labelText: 'POD File Name',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Upload'),
+          ),
+        ],
+      ),
+    );
+    final fileName = nameController.text.trim();
+    nameController.dispose();
+    if (confirmed != true || fileName.isEmpty) return;
+
+    try {
+      final res = await PortalApi.post('/driver/loads/$lid/pod', {
+        'fileName': fileName,
+        'fileSize': '120 KB',
+        'mimeType': 'image/png',
+      });
+      if (!mounted) return;
+      final pod = res['podDocument'];
+      setState(() {
+        _isUploaded = true;
+        _podFileName = (pod is Map ? pod['fileName'] : fileName).toString();
+        _podFileSize = (pod is Map ? pod['fileSize'] : '120 KB').toString();
+      });
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.toString())),
+      );
+    }
+  }
+
+  Future<void> _submitUpdate() async {
+    final lid = widget.loadId;
+    if (lid == null || lid.isEmpty || _submitting) return;
+    setState(() => _submitting = true);
+    try {
+      await PortalApi.patch('/driver/loads/$lid/status', {
+        'stepKey': 'delivered',
+        'deliveryNote': _noteController.text.trim(),
+      });
+      if (!mounted) return;
+      _showSuccessModal();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.toString())),
+      );
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
 
   @override
   void dispose() {
@@ -434,8 +547,7 @@ class _TripStatusScreenState extends State<TripStatusScreen> {
                         ),
                         const SizedBox(height: 15),
                         GestureDetector(
-                          onTap: () =>
-                              setState(() => _isUploaded = !_isUploaded),
+                          onTap: _uploadPod,
                           child: CustomPaint(
                             painter: _isUploaded
                                 ? null
@@ -471,7 +583,9 @@ class _TripStatusScreenState extends State<TripStatusScreen> {
                                               CrossAxisAlignment.start,
                                           children: [
                                             Text(
-                                              'iOS.png',
+                                              _podFileName.isNotEmpty
+                                                  ? _podFileName
+                                                  : 'POD Uploaded',
                                               style: TextStyle(
                                                 fontSize: 16,
                                                 fontWeight: FontWeight.bold,
@@ -480,7 +594,7 @@ class _TripStatusScreenState extends State<TripStatusScreen> {
                                             ),
                                             const SizedBox(height: 4),
                                             Text(
-                                              '4767.78 KB',
+                                              _podFileSize,
                                               style: TextStyle(
                                                 fontSize: 14,
                                                 color: theme.textSecondary,
@@ -586,7 +700,7 @@ class _TripStatusScreenState extends State<TripStatusScreen> {
                         ),
                         elevation: 0,
                       ),
-                      onPressed: canSubmit ? _showSuccessModal : null,
+                      onPressed: canSubmit && !_submitting ? _submitUpdate : null,
                       child: const Text(
                         'Submit Update',
                         style: TextStyle(

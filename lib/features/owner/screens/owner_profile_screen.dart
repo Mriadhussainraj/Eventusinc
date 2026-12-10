@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../core/auth/auth_controller.dart';
+import '../../../core/services/portal_api.dart';
 import '../../../core/theme/theme_controller.dart';
 import '../../../core/widgets/global_header.dart';
 
@@ -16,15 +17,73 @@ class _OwnerProfileScreenState extends State<OwnerProfileScreen> {
   bool _isEditing = false;
   bool _isEditingCredentials = false;
 
-  final _nameCtrl = TextEditingController(text: 'Numan Zafar');
-  final _emailCtrl = TextEditingController(text: 'dummy@gmail.com');
-  final _phoneCtrl = TextEditingController(text: '+1234 567 8901');
-  final _licenseCtrl = TextEditingController(text: 'DL-123456');
-  final _cdlClassCtrl = TextEditingController(text: 'Class A');
-  final _dotCtrl = TextEditingController(text: 'DOT-7891234');
-  final _mcCtrl = TextEditingController(text: 'MC-456789');
-  final _insExpCtrl = TextEditingController(text: 'Mar 15, 2026');
+  final _nameCtrl = TextEditingController();
+  final _emailCtrl = TextEditingController();
+  final _phoneCtrl = TextEditingController();
+  final _licenseCtrl = TextEditingController();
+  final _cdlClassCtrl = TextEditingController();
+  final _dotCtrl = TextEditingController();
+  final _mcCtrl = TextEditingController();
+  final _insExpCtrl = TextEditingController();
   bool _syncedFromAuth = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadProfile();
+  }
+
+  Future<void> _loadProfile() async {
+    try {
+      final res = await PortalApi.get('/owner/profile');
+      if (!mounted) return;
+      final p = res['profile'] is Map ? res['profile'] as Map : res;
+      final personal = res['personal'] is Map
+          ? res['personal'] as Map
+          : (p['personal'] is Map ? p['personal'] as Map : const {});
+      final creds = res['credentials'] is Map
+          ? res['credentials'] as Map
+          : (p['credentials'] is Map ? p['credentials'] as Map : const {});
+      setState(() {
+        _nameCtrl.text = (personal['name'] ?? p['name'] ?? '').toString();
+        _emailCtrl.text = (personal['email'] ?? p['email'] ?? '').toString();
+        _phoneCtrl.text = (personal['phone'] ?? p['phone'] ?? '').toString();
+        _licenseCtrl.text = (creds['licenseNumber'] ?? '').toString();
+        _cdlClassCtrl.text = (creds['cdlClass'] ?? '').toString();
+        _dotCtrl.text = (creds['dotNumber'] ?? '').toString();
+        _mcCtrl.text = (creds['mcNumber'] ?? '').toString();
+        _insExpCtrl.text = (creds['insuranceExpiry'] ?? '').toString();
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _saveProfile() async {
+    try {
+      await PortalApi.patch('/owner/profile', {
+        'personal': {
+          'name': _nameCtrl.text.trim(),
+          'email': _emailCtrl.text.trim(),
+          'phone': _phoneCtrl.text.trim(),
+        },
+        'credentials': {
+          'licenseNumber': _licenseCtrl.text.trim(),
+          'cdlClass': _cdlClassCtrl.text.trim(),
+          'dotNumber': _dotCtrl.text.trim(),
+          'mcNumber': _mcCtrl.text.trim(),
+          'insuranceExpiry': _insExpCtrl.text.trim(),
+        },
+      });
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Profile saved')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.toString())),
+      );
+    }
+  }
 
   @override
   void didChangeDependencies() {
@@ -36,9 +95,15 @@ class _OwnerProfileScreenState extends State<OwnerProfileScreen> {
       final name = user['name']?.toString().trim();
       final email = user['email']?.toString().trim();
       final phone = user['phone']?.toString().trim();
-      if (name != null && name.isNotEmpty) _nameCtrl.text = name;
-      if (email != null && email.isNotEmpty) _emailCtrl.text = email;
-      if (phone != null && phone.isNotEmpty) _phoneCtrl.text = phone;
+      if (_nameCtrl.text.isEmpty && name != null && name.isNotEmpty) {
+        _nameCtrl.text = name;
+      }
+      if (_emailCtrl.text.isEmpty && email != null && email.isNotEmpty) {
+        _emailCtrl.text = email;
+      }
+      if (_phoneCtrl.text.isEmpty && phone != null && phone.isNotEmpty) {
+        _phoneCtrl.text = phone;
+      }
     }
   }
 
@@ -198,8 +263,10 @@ class _OwnerProfileScreenState extends State<OwnerProfileScreen> {
                         : const Color(0xFF3B82F6),
                     title: 'Personal',
                     isEditing: _isEditing,
-                    onToggleEdit: () =>
-                        setState(() => _isEditing = !_isEditing),
+                    onToggleEdit: () {
+                      if (_isEditing) _saveProfile();
+                      setState(() => _isEditing = !_isEditing);
+                    },
                     rows: [
                       ('Name', _nameCtrl),
                       ('Email', _emailCtrl),
@@ -215,9 +282,12 @@ class _OwnerProfileScreenState extends State<OwnerProfileScreen> {
                         : const Color(0xFF10B981),
                     title: 'Driver Credentials',
                     isEditing: _isEditingCredentials,
-                    onToggleEdit: () => setState(
-                      () => _isEditingCredentials = !_isEditingCredentials,
-                    ),
+                    onToggleEdit: () {
+                      if (_isEditingCredentials) _saveProfile();
+                      setState(
+                        () => _isEditingCredentials = !_isEditingCredentials,
+                      );
+                    },
                     rows: [
                       ('License', _licenseCtrl),
                       ('CDL Class', _cdlClassCtrl),
@@ -299,7 +369,32 @@ class _OwnerProfileScreenState extends State<OwnerProfileScreen> {
                         ),
                         const SizedBox(height: 20),
                         InkWell(
-                          onTap: () {},
+                          onTap: () async {
+                            final confirmed = await showDialog<bool>(
+                              context: context,
+                              builder: (ctx) => AlertDialog(
+                                title: const Text('Delete Account'),
+                                content: const Text(
+                                    'Are you sure you want to delete your account?'),
+                                actions: [
+                                  TextButton(
+                                    onPressed: () => Navigator.of(ctx).pop(false),
+                                    child: const Text('Cancel'),
+                                  ),
+                                  TextButton(
+                                    onPressed: () => Navigator.of(ctx).pop(true),
+                                    child: const Text('Delete'),
+                                  ),
+                                ],
+                              ),
+                            );
+                            if (confirmed != true) return;
+                            try {
+                              await PortalApi.delete('/owner/account');
+                              if (!context.mounted) return;
+                              await context.auth.logout();
+                            } catch (_) {}
+                          },
                           child: Row(
                             children: [
                               Icon(Icons.exit_to_app,

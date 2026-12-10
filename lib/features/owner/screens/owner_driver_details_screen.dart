@@ -1,22 +1,65 @@
 import 'package:flutter/material.dart';
+import '../../../core/services/portal_api.dart';
 import '../../../core/theme/theme_controller.dart';
 import '../../../core/widgets/global_header.dart';
 import '../models/owner_mock_data.dart';
+import 'owner_messages_screen.dart';
 
-class OwnerDriverDetailsScreen extends StatelessWidget {
+class OwnerDriverDetailsScreen extends StatefulWidget {
   const OwnerDriverDetailsScreen({
     super.key,
     required this.driver,
     required this.onNavigate,
     required this.onBack,
+    this.onOpenChat,
   });
 
   final OwnerDriverModel driver;
   final ValueChanged<String> onNavigate;
   final VoidCallback onBack;
+  final ValueChanged<OwnerConversationItem>? onOpenChat;
+
+  @override
+  State<OwnerDriverDetailsScreen> createState() =>
+      _OwnerDriverDetailsScreenState();
+}
+
+class _OwnerDriverDetailsScreenState extends State<OwnerDriverDetailsScreen> {
+  late OwnerDriverModel _driver;
+  String? _conversationId;
+
+  @override
+  void initState() {
+    super.initState();
+    _driver = widget.driver;
+    _refreshDriver();
+  }
+
+  Future<void> _refreshDriver() async {
+    final id = widget.driver.id;
+    if (id.isEmpty) return;
+    try {
+      final res = await PortalApi.get('/owner/drivers/$id');
+      if (!mounted) return;
+      final raw = res['driver'];
+      if (raw is Map) {
+        final driverMap = Map<String, dynamic>.from(raw);
+        final quickActions = driverMap['quickActions'];
+        setState(() {
+          _driver = OwnerDriverModel.fromJson(driverMap);
+          if (quickActions is Map && quickActions['conversationId'] != null) {
+            _conversationId = quickActions['conversationId'].toString();
+          }
+        });
+      }
+    } catch (_) {
+      // Keep passed driver model if offline
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
+    final driver = _driver;
     final theme = context.appTheme;
     final isDark = context.isDarkTheme;
 
@@ -29,8 +72,8 @@ class OwnerDriverDetailsScreen extends StatelessWidget {
             GlobalHeader(
               showGreeting: false,
               showBackButton: true,
-              onBackPress: onBack,
-              onNavigate: onNavigate,
+              onBackPress: widget.onBack,
+              onNavigate: widget.onNavigate,
             ),
             Expanded(
               child: ListView(
@@ -119,7 +162,9 @@ class OwnerDriverDetailsScreen extends StatelessWidget {
                                   ),
                                   const SizedBox(height: 4),
                                   Text(
-                                    'DRV-001',
+                                    driver.driverCode.isNotEmpty
+                                        ? driver.driverCode
+                                        : driver.id,
                                     style: TextStyle(
                                       fontSize: 13,
                                       fontWeight: FontWeight.w600,
@@ -133,12 +178,39 @@ class OwnerDriverDetailsScreen extends StatelessWidget {
                               children: [
                                 _MiniActionBtn(
                                   icon: Icons.call_outlined,
-                                  onTap: () {},
+                                  onTap: () {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          driver.phone.isNotEmpty &&
+                                                  driver.phone != '-'
+                                              ? 'Call ${driver.name}: ${driver.phone}'
+                                              : 'No phone number available',
+                                        ),
+                                      ),
+                                    );
+                                  },
                                 ),
                                 const SizedBox(width: 10),
                                 _MiniActionBtn(
                                   icon: Icons.chat_bubble_outline,
-                                  onTap: () => onNavigate('OwnerMessages'),
+                                  onTap: () {
+                                    if (_conversationId != null &&
+                                        widget.onOpenChat != null) {
+                                      widget.onOpenChat!(
+                                        OwnerConversationItem(
+                                          id: _conversationId!,
+                                          name: driver.name,
+                                          initials: driver.initials,
+                                          lastMessage: '',
+                                          time: '',
+                                          unreadCount: 0,
+                                        ),
+                                      );
+                                    } else {
+                                      widget.onNavigate('OwnerMessages');
+                                    }
+                                  },
                                 ),
                               ],
                             ),

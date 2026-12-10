@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../services/auth_api.dart';
 import '../services/auth_storage.dart';
 import '../services/google_auth_service.dart';
+import '../services/portal_api.dart';
 
 typedef GoogleSignInHandler = Future<GoogleAuthResult?> Function();
 typedef GoogleSignOutHandler = Future<void> Function();
@@ -154,7 +155,8 @@ class AuthController extends ChangeNotifier {
         _token!.isNotEmpty &&
         !_token!.endsWith('-preview-token') &&
         !_token!.startsWith('firebase-google-')) {
-      await AuthApi.logout();
+      PortalApi.resetBadges();
+    await AuthApi.logout();
     }
     await _googleSignOut();
     if (persistSession) {

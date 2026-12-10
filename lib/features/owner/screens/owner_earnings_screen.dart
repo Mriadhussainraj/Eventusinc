@@ -1,6 +1,9 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import '../../../core/services/auth_api.dart';
+import '../../../core/services/portal_api.dart';
 import '../../../core/theme/theme_controller.dart';
+import '../../../core/widgets/empty_state_box.dart';
 import '../../../core/widgets/global_header.dart';
 
 class OwnerEarningsScreen extends StatefulWidget {
@@ -14,31 +17,127 @@ class OwnerEarningsScreen extends StatefulWidget {
 
 class _OwnerEarningsScreenState extends State<OwnerEarningsScreen> {
   String _chartType = 'Weekly';
+  bool _loading = true;
 
-  static const List<({String id, String date, String amount, String status})>
-      _payoutHistory = [
-    (id: 'P-001', date: '2026-02-14', amount: r'$4,750', status: 'Completed'),
-    (id: 'P-002', date: '2026-02-07', amount: r'$3,800', status: 'Completed'),
-    (id: 'P-003', date: '2026-01-31', amount: r'$5,200', status: 'Completed'),
-    (id: 'P-004', date: '2026-01-24', amount: r'$4,100', status: 'Completed'),
-    (id: 'P-005', date: '2026-02-21', amount: r'$3,250', status: 'Pending'),
-  ];
+  String _totalRevenue = r'$0';
+  String _totalRevenueTrend = '';
+  String _thisMonth = r'$0';
+  String _thisMonthTrend = '';
+  String _pendingPayouts = r'$0';
+  String _completedLoads = '0';
+  String _completedLoadsTrend = '';
 
-  static const List<({String label, double value})> _weeklyData = [
-    (label: 'Week 1', value: 2800),
-    (label: 'Week 2', value: 3600),
-    (label: 'Week 3', value: 4500),
-    (label: 'Week 4', value: 2400),
-  ];
+  bool _stripeConnected = false;
+  String _stripeStatusText = 'Not Connected';
+  String _nextPayoutAmount = r'$0.00';
+  String _nextPayoutDate = 'Not Scheduled';
+  String _payoutSchedule = 'Weekly';
+  String _bankAccount = 'None';
+  String _avgRatePerMile = r'$0.00';
+  bool _instantPayoutEnabled = false;
+  String _instantPayoutFeeLabel = '1.5% fee';
 
-  static const List<({String label, double value})> _monthlyData = [
-    (label: 'Sep', value: 11000),
-    (label: 'Oct', value: 14000),
-    (label: 'Nov', value: 12500),
-    (label: 'Dec', value: 15000),
-    (label: 'Jan', value: 15500),
-    (label: 'Feb', value: 12000),
-  ];
+  List<Map<String, dynamic>> _savedMethods = [];
+  List<({String id, String date, String amount, String status})>
+      _payoutHistory = [];
+  List<({String label, double value})> _weeklyData = [];
+  List<({String label, double value})> _monthlyData = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadEarnings();
+  }
+
+  Future<void> _loadEarnings() async {
+    try {
+      final res = await PortalApi.get(
+        '/owner/earnings?period=${_chartType.toLowerCase()}',
+      );
+      if (!mounted) return;
+      _applyEarningsPayload(res);
+    } catch (_) {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  void _applyEarningsPayload(Map<String, dynamic> res) {
+    final summary = res['summary'] is Map
+        ? Map<String, dynamic>.from(res['summary'] as Map)
+        : const <String, dynamic>{};
+    final chart = res['chart'] is Map
+        ? Map<String, dynamic>.from(res['chart'] as Map)
+        : const <String, dynamic>{};
+    final settings = res['payoutSettings'] is Map
+        ? Map<String, dynamic>.from(res['payoutSettings'] as Map)
+        : const <String, dynamic>{};
+    final stripe = settings['stripeConnect'] is Map
+        ? Map<String, dynamic>.from(settings['stripeConnect'] as Map)
+        : const <String, dynamic>{};
+
+    final rawWeekly = (chart['weekly'] as List?) ?? const [];
+    final rawMonthly = (chart['monthly'] as List?) ?? const [];
+    final rawMethods = (res['savedMethods'] as List?) ?? const [];
+    final rawHistory = (res['payoutHistory'] as List?) ?? const [];
+
+    setState(() {
+      _totalRevenue = (summary['totalRevenue'] ?? r'$0').toString();
+      _totalRevenueTrend = (summary['totalRevenueTrend'] ?? '').toString();
+      _thisMonth = (summary['thisMonth'] ?? r'$0').toString();
+      _thisMonthTrend = (summary['thisMonthTrend'] ?? '').toString();
+      _pendingPayouts = (summary['pendingPayouts'] ?? r'$0').toString();
+      _completedLoads = '${summary['completedLoads'] ?? 0}';
+      _completedLoadsTrend =
+          (summary['completedLoadsTrend'] ?? '').toString();
+
+      _stripeConnected = stripe['connected'] == true;
+      _stripeStatusText = (stripe['status'] ?? 'Not Connected').toString();
+      _nextPayoutAmount =
+          (stripe['nextPayoutAmountFormatted'] ?? r'$0.00').toString();
+      _nextPayoutDate =
+          (stripe['nextPayoutDate'] ?? 'Not Scheduled').toString();
+      _payoutSchedule = (settings['payoutSchedule'] ?? 'Weekly').toString();
+      _bankAccount =
+          (settings['bankAccount'] ?? 'None').toString();
+      _avgRatePerMile = (settings['avgRatePerMile'] ?? r'$0.00').toString();
+      _instantPayoutEnabled = settings['instantPayoutEnabled'] == true;
+      _instantPayoutFeeLabel =
+          (settings['instantPayoutFeeLabel'] ?? '1.5% fee').toString();
+
+      _weeklyData = rawWeekly.whereType<Map>().map((item) {
+        final m = Map<String, dynamic>.from(item);
+        return (
+          label: (m['label'] ?? '').toString(),
+          value: double.tryParse('${m['value'] ?? 0}') ?? 0.0,
+        );
+      }).toList();
+
+      _monthlyData = rawMonthly.whereType<Map>().map((item) {
+        final m = Map<String, dynamic>.from(item);
+        return (
+          label: (m['label'] ?? '').toString(),
+          value: double.tryParse('${m['value'] ?? 0}') ?? 0.0,
+        );
+      }).toList();
+
+      _savedMethods = rawMethods
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+
+      _payoutHistory = rawHistory.whereType<Map>().map((item) {
+        final m = Map<String, dynamic>.from(item);
+        return (
+          id: (m['payoutCode'] ?? m['id'] ?? '').toString(),
+          date: (m['date'] ?? '').toString(),
+          amount: (m['amountFormatted'] ?? m['amount'] ?? r'$0').toString(),
+          status: (m['status'] ?? 'Pending').toString(),
+        );
+      }).toList();
+
+      _loading = false;
+    });
+  }
 
   void _openExportModal() {
     String selectedFormat = 'PDF';
@@ -230,7 +329,36 @@ class _OwnerEarningsScreenState extends State<OwnerEarningsScreen> {
                                 ),
                                 elevation: 0,
                               ),
-                              onPressed: () => Navigator.of(ctx).pop(),
+                              onPressed: () async {
+                                try {
+                                  await PortalApi.getRaw(
+                                    '/owner/earnings/export?format=$selectedFormat&range=${Uri.encodeComponent(selectedRange)}',
+                                  );
+                                  if (ctx.mounted) Navigator.of(ctx).pop();
+                                  if (mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          '$selectedFormat report ($selectedRange) exported.',
+                                        ),
+                                      ),
+                                    );
+                                  }
+                                } catch (e) {
+                                  if (ctx.mounted) Navigator.of(ctx).pop();
+                                  if (mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          e is ApiException
+                                              ? e.message
+                                              : 'Failed to export report',
+                                        ),
+                                      ),
+                                    );
+                                  }
+                                }
+                              },
                               child: const Text(
                                 'Download',
                                 style: TextStyle(fontWeight: FontWeight.w700),
@@ -251,395 +379,22 @@ class _OwnerEarningsScreenState extends State<OwnerEarningsScreen> {
   }
 
   void _openManagePayoutsModal() {
-    bool isAddingBank = false;
-    bool isInstantPayout = false;
-
     showDialog<void>(
       context: context,
       barrierColor: Colors.black.withValues(alpha: 0.5),
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (ctx, setModalState) {
-            final theme = context.appTheme;
-            final isDark = context.isDarkTheme;
-
-            return Dialog(
-              backgroundColor: theme.card,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(24),
-              ),
-              insetPadding: const EdgeInsets.all(20),
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxHeight: MediaQuery.sizeOf(ctx).height * 0.88,
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(24),
-                      decoration: BoxDecoration(
-                        border: Border(bottom: BorderSide(color: theme.border)),
-                      ),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  isAddingBank
-                                      ? 'Add Bank Account'
-                                      : 'Manage Payout Methods',
-                                  style: TextStyle(
-                                    fontSize: 22,
-                                    fontWeight: FontWeight.bold,
-                                    color: theme.text,
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  isAddingBank
-                                      ? 'Enter your bank details below'
-                                      : 'Add and manage your payout methods',
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    color: theme.textSecondary,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          InkWell(
-                            onTap: () => Navigator.of(ctx).pop(),
-                            child: Icon(
-                              Icons.close,
-                              size: 24,
-                              color: theme.textSecondary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Flexible(
-                      child: SingleChildScrollView(
-                        padding: const EdgeInsets.all(24),
-                        child: !isAddingBank
-                            ? Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  _StripeConnectBox(
-                                    bg: isDark
-                                        ? theme.primary
-                                        : const Color(0xFF818CF8),
-                                    showVerified: true,
-                                    nextLabel: 'Next Scheduled Payout',
-                                    dateText: 'Feb 21, 2026 • Weekly Schedule',
-                                  ),
-                                  const SizedBox(height: 24),
-                                  Text(
-                                    'Saved Payout Methods',
-                                    style: TextStyle(
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.bold,
-                                      color: theme.text,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 16),
-                                  Container(
-                                    padding: const EdgeInsets.all(16),
-                                    margin: const EdgeInsets.only(bottom: 16),
-                                    decoration: BoxDecoration(
-                                      color: isDark
-                                          ? theme.background
-                                          : const Color(0xFFF8FAFC),
-                                      borderRadius: BorderRadius.circular(16),
-                                      border: Border.all(color: theme.border),
-                                    ),
-                                    child: Row(
-                                      children: [
-                                        Container(
-                                          width: 44,
-                                          height: 44,
-                                          decoration: BoxDecoration(
-                                            color: theme.card,
-                                            borderRadius:
-                                                BorderRadius.circular(12),
-                                            border: Border.all(
-                                                color: theme.border),
-                                          ),
-                                          alignment: Alignment.center,
-                                          child: Icon(
-                                            Icons.business_outlined,
-                                            size: 24,
-                                            color: theme.text,
-                                          ),
-                                        ),
-                                        const SizedBox(width: 12),
-                                        Expanded(
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              Text(
-                                                'Chase Business Checking',
-                                                style: TextStyle(
-                                                  fontSize: 15,
-                                                  fontWeight: FontWeight.bold,
-                                                  color: theme.text,
-                                                ),
-                                              ),
-                                              const SizedBox(height: 2),
-                                              Text(
-                                                '••••4567',
-                                                style: TextStyle(
-                                                  fontSize: 13,
-                                                  color: theme.textSecondary,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 10,
-                                            vertical: 4,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: theme.primary,
-                                            borderRadius:
-                                                BorderRadius.circular(100),
-                                          ),
-                                          child: Text(
-                                            'Default',
-                                            style: TextStyle(
-                                              color: theme.white,
-                                              fontSize: 11,
-                                              fontWeight: FontWeight.w700,
-                                            ),
-                                          ),
-                                        ),
-                                        const SizedBox(width: 8),
-                                        Icon(
-                                          Icons.delete_outline,
-                                          size: 20,
-                                          color: theme.danger,
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  _DashedOutlineBtn(
-                                    label: 'Add Bank Account',
-                                    color: theme.primary,
-                                    onTap: () => setModalState(
-                                      () => isAddingBank = true,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 16),
-                                  _DashedOutlineBtn(
-                                    label: 'Add Debit Card',
-                                    color: theme.primary,
-                                    onTap: () {},
-                                  ),
-                                  const SizedBox(height: 20),
-                                  Container(
-                                    padding: const EdgeInsets.all(20),
-                                    decoration: BoxDecoration(
-                                      color: isDark
-                                          ? const Color(0xFFFCD34D)
-                                              .withValues(alpha: 0.1)
-                                          : const Color(0xFFFFFBEB),
-                                      borderRadius: BorderRadius.circular(16),
-                                      border: Border.all(
-                                        color: isDark
-                                            ? const Color(0xFFFCD34D)
-                                                .withValues(alpha: 0.2)
-                                            : const Color(0xFFFEF3C7),
-                                      ),
-                                    ),
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Row(
-                                          mainAxisAlignment:
-                                              MainAxisAlignment.spaceBetween,
-                                          children: [
-                                            Row(
-                                              children: [
-                                                Icon(
-                                                  Icons.flash_on_outlined,
-                                                  size: 20,
-                                                  color: theme.primary,
-                                                ),
-                                                const SizedBox(width: 8),
-                                                Text(
-                                                  'Instant Payout',
-                                                  style: TextStyle(
-                                                    fontSize: 15,
-                                                    fontWeight: FontWeight.bold,
-                                                    color: theme.text,
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                            Switch(
-                                              value: isInstantPayout,
-                                              onChanged: (v) => setModalState(
-                                                () => isInstantPayout = v,
-                                              ),
-                                              activeTrackColor: theme.primary,
-                                              activeThumbColor: Colors.white,
-                                            ),
-                                          ],
-                                        ),
-                                        const SizedBox(height: 8),
-                                        Text(
-                                          'Get paid immediately for a 1.5% fee instead of waiting for the weekly payout schedule.',
-                                          style: TextStyle(
-                                            fontSize: 13,
-                                            height: 1.4,
-                                            color: isDark
-                                                ? theme.textSecondary
-                                                : const Color(0xFF92400E),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              )
-                            : Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  const _BankFormField(
-                                    label: 'Account Holder Name',
-                                    hint: 'Full name on account',
-                                    icon: Icons.person_outline,
-                                  ),
-                                  const _BankFormField(
-                                    label: 'Account Number',
-                                    hint: 'Enter account number',
-                                    icon: Icons.credit_card_outlined,
-                                  ),
-                                  const _BankFormField(
-                                    label: 'Routing Number',
-                                    hint: 'Enter routing number',
-                                    icon: Icons.account_tree_outlined,
-                                  ),
-                                  const SizedBox(height: 10),
-                                  SizedBox(
-                                    width: double.infinity,
-                                    height: 54,
-                                    child: ElevatedButton(
-                                      style: ElevatedButton.styleFrom(
-                                        backgroundColor: theme.primary,
-                                        foregroundColor: theme.white,
-                                        shape: RoundedRectangleBorder(
-                                          borderRadius:
-                                              BorderRadius.circular(15),
-                                        ),
-                                        elevation: 0,
-                                      ),
-                                      onPressed: () => setModalState(
-                                        () => isAddingBank = false,
-                                      ),
-                                      child: const Text(
-                                        'Add Account',
-                                        style: TextStyle(
-                                          fontSize: 16,
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                  SizedBox(
-                                    width: double.infinity,
-                                    height: 50,
-                                    child: TextButton(
-                                      onPressed: () => setModalState(
-                                        () => isAddingBank = false,
-                                      ),
-                                      child: Text(
-                                        'Cancel',
-                                        style: TextStyle(
-                                          fontSize: 14,
-                                          fontWeight: FontWeight.w600,
-                                          color: theme.textSecondary,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                      ),
-                    ),
-                    if (!isAddingBank)
-                      Container(
-                        padding: const EdgeInsets.all(24),
-                        decoration: BoxDecoration(
-                          border: Border(top: BorderSide(color: theme.border)),
-                        ),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: SizedBox(
-                                height: 54,
-                                child: OutlinedButton(
-                                  style: OutlinedButton.styleFrom(
-                                    side: BorderSide(color: theme.border),
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(15),
-                                    ),
-                                  ),
-                                  onPressed: () => Navigator.of(ctx).pop(),
-                                  child: Text(
-                                    'Close',
-                                    style: TextStyle(
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.w700,
-                                      color: theme.textSecondary,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              flex: 2,
-                              child: SizedBox(
-                                height: 54,
-                                child: ElevatedButton(
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: theme.primary,
-                                    foregroundColor: theme.white,
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(15),
-                                    ),
-                                    elevation: 0,
-                                  ),
-                                  onPressed: () => Navigator.of(ctx).pop(),
-                                  child: const Text(
-                                    'Save Changes',
-                                    style: TextStyle(
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            );
-          },
-        );
-      },
+      builder: (ctx) => _ManagePayoutsDialog(
+        stripeConnected: _stripeConnected,
+        stripeStatusText: _stripeStatusText,
+        nextPayoutAmount: _nextPayoutAmount,
+        nextPayoutDate: _nextPayoutDate,
+        payoutSchedule: _payoutSchedule,
+        instantPayoutEnabled: _instantPayoutEnabled,
+        instantPayoutFeeLabel: _instantPayoutFeeLabel,
+        initialMethods: _savedMethods,
+        onUpdated: () {
+          _loadEarnings();
+        },
+      ),
     );
   }
 
@@ -656,9 +411,17 @@ class _OwnerEarningsScreenState extends State<OwnerEarningsScreen> {
           children: [
             GlobalHeader(onNavigate: widget.onNavigate),
             Expanded(
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(16, 15, 16, 40),
-                children: [
+              child: _loading
+                  ? Center(
+                      child: CircularProgressIndicator(color: theme.primary),
+                    )
+                  : RefreshIndicator(
+                      color: theme.primary,
+                      onRefresh: _loadEarnings,
+                      child: ListView(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        padding: const EdgeInsets.fromLTRB(16, 15, 16, 40),
+                        children: [
                   // Title & Export
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -722,51 +485,58 @@ class _OwnerEarningsScreenState extends State<OwnerEarningsScreen> {
 
                   // 2x2 Summary Grid
                   Row(
-                    children: const [
+                    children: [
                       Expanded(
                         child: _OwnerEarningsSummaryCard(
                           icon: Icons.attach_money,
                           label: 'Total Revenue',
-                          value: r'$87,450',
-                          trend: '+12.5%',
-                          trendColor: Color(0xFF10B981),
-                          iconBg: Color(0xFFF0FDF4),
+                          value: _totalRevenue,
+                          trend: _totalRevenueTrend.isNotEmpty
+                              ? _totalRevenueTrend
+                              : null,
+                          trendColor: const Color(0xFF10B981),
+                          iconBg: const Color(0xFFF0FDF4),
                         ),
                       ),
-                      SizedBox(width: 12),
+                      const SizedBox(width: 12),
                       Expanded(
                         child: _OwnerEarningsSummaryCard(
                           icon: Icons.trending_up,
                           label: 'This Month',
-                          value: r'$12,350',
-                          trend: '-18.7%',
-                          trendColor: Color(0xFFEF4444),
-                          iconBg: Color(0xFFFEF2F2),
+                          value: _thisMonth,
+                          trend:
+                              _thisMonthTrend.isNotEmpty ? _thisMonthTrend : null,
+                          trendColor: _thisMonthTrend.startsWith('-')
+                              ? const Color(0xFFEF4444)
+                              : const Color(0xFF10B981),
+                          iconBg: const Color(0xFFFEF2F2),
                         ),
                       ),
                     ],
                   ),
                   const SizedBox(height: 12),
                   Row(
-                    children: const [
+                    children: [
                       Expanded(
                         child: _OwnerEarningsSummaryCard(
                           icon: Icons.credit_card_outlined,
                           label: 'Pending Payouts',
-                          value: r'$3,250',
-                          trendColor: Color(0xFF3B82F6),
-                          iconBg: Color(0xFFEFF6FF),
+                          value: _pendingPayouts,
+                          trendColor: const Color(0xFF3B82F6),
+                          iconBg: const Color(0xFFEFF6FF),
                         ),
                       ),
-                      SizedBox(width: 12),
+                      const SizedBox(width: 12),
                       Expanded(
                         child: _OwnerEarningsSummaryCard(
                           icon: Icons.inventory_2_outlined,
                           label: 'Completed Loads',
-                          value: '47',
-                          trend: '+8 loads',
-                          trendColor: Color(0xFF8B5CF6),
-                          iconBg: Color(0xFFF5F3FF),
+                          value: _completedLoads,
+                          trend: _completedLoadsTrend.isNotEmpty
+                              ? _completedLoadsTrend
+                              : null,
+                          trendColor: const Color(0xFF8B5CF6),
+                          iconBg: const Color(0xFFF5F3FF),
                         ),
                       ),
                     ],
@@ -845,17 +615,32 @@ class _OwnerEarningsScreenState extends State<OwnerEarningsScreen> {
                         const SizedBox(height: 20),
                         SizedBox(
                           height: 220,
-                          child: _chartType == 'Weekly'
-                              ? _WeeklyRevenueBarChart(
-                                  data: _weeklyData,
-                                  gridColor: theme.border,
+                          child: (_chartType == 'Weekly'
+                                  ? _weeklyData.isEmpty
+                                  : _monthlyData.isEmpty)
+                              ? const Center(
+                                  child: EmptyStateBox(
+                                    icon: Icons.bar_chart_outlined,
+                                    title: 'No revenue data yet',
+                                    subtitle:
+                                        'Completed loads and payouts will populate this chart.',
+                                    padding: EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 16,
+                                    ),
+                                  ),
                                 )
-                              : _MonthlyRevenueAreaChart(
-                                  data: _monthlyData,
-                                  gridColor: theme.border,
-                                  dotColor: theme.text,
-                                  cardBg: theme.card,
-                                ),
+                              : _chartType == 'Weekly'
+                                  ? _WeeklyRevenueBarChart(
+                                      data: _weeklyData,
+                                      gridColor: theme.border,
+                                    )
+                                  : _MonthlyRevenueAreaChart(
+                                      data: _monthlyData,
+                                      gridColor: theme.border,
+                                      dotColor: theme.text,
+                                      cardBg: theme.card,
+                                    ),
                         ),
                       ],
                     ),
@@ -884,25 +669,30 @@ class _OwnerEarningsScreenState extends State<OwnerEarningsScreen> {
                         const SizedBox(height: 16),
                         _StripeConnectBox(
                           bg: isDark ? theme.primary : const Color(0xFF818CF8),
+                          showVerified: _stripeConnected,
+                          subtitleText: _stripeConnected
+                              ? 'Your account is connected and verified'
+                              : 'Status: $_stripeStatusText',
                           nextLabel: 'Next Payout',
-                          dateText: 'Feb 21, 2026',
+                          amountText: _nextPayoutAmount,
+                          dateText: _nextPayoutDate,
                         ),
                         const SizedBox(height: 20),
                         _PayoutInfoRow(
                           label: 'Payout Schedule',
-                          value: 'Weekly',
+                          value: _payoutSchedule,
                           valueColor: theme.text,
                         ),
                         const SizedBox(height: 12),
                         _PayoutInfoRow(
                           label: 'Bank Account',
-                          value: '****4567',
+                          value: _bankAccount,
                           valueColor: theme.text,
                         ),
                         const SizedBox(height: 12),
                         _PayoutInfoRow(
                           label: 'Avg Rate/Mile',
-                          value: r'$2.65',
+                          value: _avgRatePerMile,
                           valueColor: theme.primary,
                         ),
                         const SizedBox(height: 24),
@@ -1008,117 +798,774 @@ class _OwnerEarningsScreenState extends State<OwnerEarningsScreen> {
                             ],
                           ),
                         ),
-                        ..._payoutHistory.map((p) {
-                          final completed = p.status == 'Completed';
-                          final fg = completed
-                              ? const Color(0xFF10B981)
-                              : const Color(0xFFF59E0B);
-                          final bg = completed
-                              ? (isDark
-                                  ? const Color(0xFF10B981)
-                                      .withValues(alpha: 0.15)
-                                  : const Color(0xFFE1F8F0))
-                              : (isDark
-                                  ? const Color(0xFFF59E0B)
-                                      .withValues(alpha: 0.15)
-                                  : const Color(0xFFFFFBEB));
-                          return Container(
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                            decoration: BoxDecoration(
-                              border: Border(
-                                bottom: BorderSide(color: theme.border),
+                        if (_payoutHistory.isEmpty)
+                          const Padding(
+                            padding: EdgeInsets.only(top: 12),
+                            child: EmptyStateBox(
+                              icon: Icons.receipt_long_outlined,
+                              title: 'No payouts yet',
+                              subtitle:
+                                  'Scheduled and completed payouts will appear here.',
+                              padding: EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 20,
                               ),
                             ),
-                            child: Row(
-                              children: [
-                                SizedBox(
-                                  width: 54,
-                                  child: Text(
-                                    p.id,
-                                    style: TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w700,
-                                      color: theme.text,
-                                    ),
-                                  ),
+                          )
+                        else
+                          ..._payoutHistory.map((p) {
+                            final completed = p.status == 'Completed';
+                            final fg = completed
+                                ? const Color(0xFF10B981)
+                                : const Color(0xFFF59E0B);
+                            final bg = completed
+                                ? (isDark
+                                    ? const Color(0xFF10B981)
+                                        .withValues(alpha: 0.15)
+                                    : const Color(0xFFE1F8F0))
+                                : (isDark
+                                    ? const Color(0xFFF59E0B)
+                                        .withValues(alpha: 0.15)
+                                    : const Color(0xFFFFFBEB));
+                            return Container(
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                              decoration: BoxDecoration(
+                                border: Border(
+                                  bottom: BorderSide(color: theme.border),
                                 ),
-                                Expanded(
-                                  flex: 12,
-                                  child: Text(
-                                    p.date,
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      color: theme.textSecondary,
-                                    ),
-                                  ),
-                                ),
-                                Expanded(
-                                  flex: 10,
-                                  child: Text(
-                                    p.amount,
-                                    style: TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.bold,
-                                      color: theme.text,
-                                    ),
-                                  ),
-                                ),
-                                Expanded(
-                                  flex: 14,
-                                  child: Align(
-                                    alignment: Alignment.centerLeft,
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 8,
-                                        vertical: 4,
+                              ),
+                              child: Row(
+                                children: [
+                                  SizedBox(
+                                    width: 54,
+                                    child: Text(
+                                      p.id,
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w700,
+                                        color: theme.text,
                                       ),
-                                      decoration: BoxDecoration(
-                                        color: bg,
-                                        borderRadius:
-                                            BorderRadius.circular(100),
+                                    ),
+                                  ),
+                                  Expanded(
+                                    flex: 12,
+                                    child: Text(
+                                      p.date,
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        color: theme.textSecondary,
                                       ),
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Icon(
-                                            completed
-                                                ? Icons.check_circle
-                                                : Icons.access_time,
-                                            size: 11,
-                                            color: fg,
-                                          ),
-                                          const SizedBox(width: 4),
-                                          Text(
-                                            p.status,
-                                            style: TextStyle(
-                                              fontSize: 10,
-                                              fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  Expanded(
+                                    flex: 10,
+                                    child: Text(
+                                      p.amount,
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.bold,
+                                        color: theme.text,
+                                      ),
+                                    ),
+                                  ),
+                                  Expanded(
+                                    flex: 14,
+                                    child: Align(
+                                      alignment: Alignment.centerLeft,
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 4,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: bg,
+                                          borderRadius:
+                                              BorderRadius.circular(100),
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(
+                                              completed
+                                                  ? Icons.check_circle
+                                                  : Icons.access_time,
+                                              size: 11,
                                               color: fg,
                                             ),
-                                          ),
-                                        ],
+                                            const SizedBox(width: 4),
+                                            Text(
+                                              p.status,
+                                              style: TextStyle(
+                                                fontSize: 10,
+                                                fontWeight: FontWeight.w700,
+                                                color: fg,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
                                       ),
                                     ),
                                   ),
-                                ),
-                                SizedBox(
-                                  width: 24,
-                                  child: Icon(
-                                    Icons.download_outlined,
-                                    size: 18,
-                                    color: theme.textPlaceholder,
+                                  SizedBox(
+                                    width: 24,
+                                    child: GestureDetector(
+                                      onTap: () async {
+                                        try {
+                                          await PortalApi.getRaw(
+                                            '/owner/payouts/${p.id}/receipt',
+                                          );
+                                          if (context.mounted) {
+                                            ScaffoldMessenger.of(context)
+                                                .showSnackBar(
+                                              SnackBar(
+                                                content: Text(
+                                                  'Receipt downloaded for ${p.id}',
+                                                ),
+                                              ),
+                                            );
+                                          }
+                                        } catch (e) {
+                                          if (context.mounted) {
+                                            ScaffoldMessenger.of(context)
+                                                .showSnackBar(
+                                              SnackBar(
+                                                content: Text(
+                                                  e is ApiException
+                                                      ? e.message
+                                                      : 'Could not download receipt',
+                                                ),
+                                              ),
+                                            );
+                                          }
+                                        }
+                                      },
+                                      child: Icon(
+                                        Icons.download_outlined,
+                                        size: 18,
+                                        color: theme.textPlaceholder,
+                                      ),
+                                    ),
                                   ),
-                                ),
-                              ],
-                            ),
-                          );
-                        }),
+                                ],
+                              ),
+                            );
+                          }),
                       ],
                     ),
                   ),
                 ],
               ),
+              ),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ManagePayoutsDialog extends StatefulWidget {
+  const _ManagePayoutsDialog({
+    required this.stripeConnected,
+    required this.stripeStatusText,
+    required this.nextPayoutAmount,
+    required this.nextPayoutDate,
+    required this.payoutSchedule,
+    required this.instantPayoutEnabled,
+    required this.instantPayoutFeeLabel,
+    required this.initialMethods,
+    required this.onUpdated,
+  });
+
+  final bool stripeConnected;
+  final String stripeStatusText;
+  final String nextPayoutAmount;
+  final String nextPayoutDate;
+  final String payoutSchedule;
+  final bool instantPayoutEnabled;
+  final String instantPayoutFeeLabel;
+  final List<Map<String, dynamic>> initialMethods;
+  final VoidCallback onUpdated;
+
+  @override
+  State<_ManagePayoutsDialog> createState() => _ManagePayoutsDialogState();
+}
+
+class _ManagePayoutsDialogState extends State<_ManagePayoutsDialog> {
+  final TextEditingController _holderController = TextEditingController();
+  final TextEditingController _accountController = TextEditingController();
+  final TextEditingController _routingController = TextEditingController();
+
+  String _addMode = ''; // '', 'bank', 'card'
+  late bool _isInstantPayout;
+  late List<Map<String, dynamic>> _methods;
+  bool _saving = false;
+  String? _errorText;
+
+  @override
+  void initState() {
+    super.initState();
+    _isInstantPayout = widget.instantPayoutEnabled;
+    _methods = List<Map<String, dynamic>>.from(widget.initialMethods);
+  }
+
+  @override
+  void dispose() {
+    _holderController.dispose();
+    _accountController.dispose();
+    _routingController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submitMethod() async {
+    final holder = _holderController.text.trim();
+    final number = _accountController.text.trim();
+    final extra = _routingController.text.trim();
+    if (holder.isEmpty || number.isEmpty || (_addMode == 'bank' && extra.isEmpty)) {
+      setState(() => _errorText = 'Please complete all required fields.');
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _errorText = null;
+    });
+    try {
+      final body = _addMode == 'bank'
+          ? {
+              'type': 'bank',
+              'accountHolderName': holder,
+              'accountNumber': number,
+              'routingNumber': extra,
+            }
+          : {
+              'type': 'card',
+              'accountHolderName': holder,
+              'cardNumber': number,
+              'expiry': extra.isNotEmpty ? extra : '12/29',
+            };
+      final res = await PortalApi.post('/owner/payout-methods', body);
+      if (!mounted) return;
+      final updated = (res['savedMethods'] as List?) ?? const [];
+      setState(() {
+        _methods = updated
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+        _addMode = '';
+        _saving = false;
+        _holderController.clear();
+        _accountController.clear();
+        _routingController.clear();
+      });
+      widget.onUpdated();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _errorText = e is ApiException ? e.message : 'Failed to save method';
+      });
+    }
+  }
+
+  Future<void> _deleteMethod(String methodId) async {
+    try {
+      final res = await PortalApi.delete('/owner/payout-methods/$methodId');
+      if (!mounted) return;
+      final updated = (res['savedMethods'] as List?) ?? const [];
+      setState(() {
+        _methods = updated
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+      });
+      widget.onUpdated();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _errorText = e is ApiException ? e.message : 'Cannot delete method';
+      });
+    }
+  }
+
+  Future<void> _setDefault(String methodId) async {
+    try {
+      final res =
+          await PortalApi.patch('/owner/payout-methods/$methodId/default');
+      if (!mounted) return;
+      final updated = (res['savedMethods'] as List?) ?? const [];
+      setState(() {
+        _methods = updated
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+      });
+      widget.onUpdated();
+    } catch (_) {}
+  }
+
+  Future<void> _saveSettings() async {
+    setState(() {
+      _saving = true;
+      _errorText = null;
+    });
+    try {
+      await PortalApi.patch('/owner/payout-settings', {
+        'instantPayoutEnabled': _isInstantPayout,
+      });
+      if (!mounted) return;
+      widget.onUpdated();
+      Navigator.of(context).pop();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _errorText = e is ApiException ? e.message : 'Failed to update settings';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = context.appTheme;
+    final isDark = context.isDarkTheme;
+    final isAdding = _addMode.isNotEmpty;
+
+    return Dialog(
+      backgroundColor: theme.card,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      insetPadding: const EdgeInsets.all(20),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.88,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(24),
+              decoration: BoxDecoration(
+                border: Border(bottom: BorderSide(color: theme.border)),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _addMode == 'bank'
+                              ? 'Add Bank Account'
+                              : _addMode == 'card'
+                                  ? 'Add Debit Card'
+                                  : 'Manage Payout Methods',
+                          style: TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.bold,
+                            color: theme.text,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          isAdding
+                              ? 'Enter your payout details below'
+                              : 'Add and manage your payout methods',
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: theme.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  InkWell(
+                    onTap: () => Navigator.of(context).pop(),
+                    child: Icon(
+                      Icons.close,
+                      size: 24,
+                      color: theme.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (_errorText != null)
+                      Container(
+                        width: double.infinity,
+                        margin: const EdgeInsets.only(bottom: 14),
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: theme.danger.withValues(alpha: 0.1),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                          _errorText!,
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: theme.danger,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    if (!isAdding) ...[
+                      _StripeConnectBox(
+                        bg: isDark ? theme.primary : const Color(0xFF818CF8),
+                        showVerified: widget.stripeConnected,
+                        subtitleText: widget.stripeConnected
+                            ? 'Your account is connected and verified'
+                            : 'Status: ${widget.stripeStatusText}',
+                        nextLabel: 'Next Scheduled Payout',
+                        amountText: widget.nextPayoutAmount,
+                        dateText:
+                            '${widget.nextPayoutDate} • ${widget.payoutSchedule} Schedule',
+                      ),
+                      const SizedBox(height: 24),
+                      Text(
+                        'Saved Payout Methods',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                          color: theme.text,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      if (_methods.isEmpty)
+                        const Padding(
+                          padding: EdgeInsets.only(bottom: 16),
+                          child: EmptyStateBox(
+                            icon: Icons.account_balance_outlined,
+                            title: 'No payout methods added',
+                            subtitle: 'Add a bank account or debit card below.',
+                            padding: EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 20,
+                            ),
+                          ),
+                        )
+                      else
+                        ..._methods.map((m) {
+                          final id = (m['id'] ?? m['_id'] ?? '').toString();
+                          final institution =
+                              (m['institutionName'] ?? 'Payout Account')
+                                  .toString();
+                          final masked =
+                              (m['maskedNumber'] ?? '••••${m['last4'] ?? ''}')
+                                  .toString();
+                          final isDef = m['isDefault'] == true;
+                          final isCard = m['type'] == 'card';
+                          final canDelete = m['canDelete'] == true;
+
+                          return GestureDetector(
+                            onTap: isDef ? null : () => _setDefault(id),
+                            child: Container(
+                              padding: const EdgeInsets.all(16),
+                              margin: const EdgeInsets.only(bottom: 12),
+                              decoration: BoxDecoration(
+                                color: isDark
+                                    ? theme.background
+                                    : const Color(0xFFF8FAFC),
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(
+                                  color: isDef ? theme.primary : theme.border,
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  Container(
+                                    width: 44,
+                                    height: 44,
+                                    decoration: BoxDecoration(
+                                      color: theme.card,
+                                      borderRadius: BorderRadius.circular(12),
+                                      border: Border.all(color: theme.border),
+                                    ),
+                                    alignment: Alignment.center,
+                                    child: Icon(
+                                      isCard
+                                          ? Icons.credit_card_outlined
+                                          : Icons.business_outlined,
+                                      size: 24,
+                                      color: theme.text,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          institution,
+                                          style: TextStyle(
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.bold,
+                                            color: theme.text,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          masked,
+                                          style: TextStyle(
+                                            fontSize: 13,
+                                            color: theme.textSecondary,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  if (isDef)
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 4,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: theme.primary,
+                                        borderRadius:
+                                            BorderRadius.circular(100),
+                                      ),
+                                      child: Text(
+                                        'Default',
+                                        style: TextStyle(
+                                          color: theme.white,
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                  if (canDelete) ...[
+                                    const SizedBox(width: 8),
+                                    GestureDetector(
+                                      onTap: () => _deleteMethod(id),
+                                      child: Icon(
+                                        Icons.delete_outline,
+                                        size: 20,
+                                        color: theme.danger,
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          );
+                        }),
+                      _DashedOutlineBtn(
+                        label: 'Add Bank Account',
+                        color: theme.primary,
+                        onTap: () => setState(() {
+                          _errorText = null;
+                          _addMode = 'bank';
+                        }),
+                      ),
+                      const SizedBox(height: 16),
+                      _DashedOutlineBtn(
+                        label: 'Add Debit Card',
+                        color: theme.primary,
+                        onTap: () => setState(() {
+                          _errorText = null;
+                          _addMode = 'card';
+                        }),
+                      ),
+                      const SizedBox(height: 20),
+                      Container(
+                        padding: const EdgeInsets.all(20),
+                        decoration: BoxDecoration(
+                          color: isDark
+                              ? const Color(0xFFFCD34D).withValues(alpha: 0.1)
+                              : const Color(0xFFFFFBEB),
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(
+                            color: isDark
+                                ? const Color(0xFFFCD34D).withValues(alpha: 0.2)
+                                : const Color(0xFFFEF3C7),
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Row(
+                                  children: [
+                                    Icon(
+                                      Icons.flash_on_outlined,
+                                      size: 20,
+                                      color: theme.primary,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      'Instant Payout',
+                                      style: TextStyle(
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.bold,
+                                        color: theme.text,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                Switch(
+                                  value: _isInstantPayout,
+                                  onChanged: (v) =>
+                                      setState(() => _isInstantPayout = v),
+                                  activeTrackColor: theme.primary,
+                                  activeThumbColor: Colors.white,
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              'Get paid immediately for a ${widget.instantPayoutFeeLabel} instead of waiting for the weekly payout schedule.',
+                              style: TextStyle(
+                                fontSize: 13,
+                                height: 1.4,
+                                color: isDark
+                                    ? theme.textSecondary
+                                    : const Color(0xFF92400E),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ] else ...[
+                      _BankFormField(
+                        label: _addMode == 'bank'
+                            ? 'Account Holder Name'
+                            : 'Card Holder Name',
+                        hint: 'Full name',
+                        icon: Icons.person_outline,
+                        controller: _holderController,
+                      ),
+                      _BankFormField(
+                        label: _addMode == 'bank'
+                            ? 'Account Number'
+                            : 'Card Number',
+                        hint: _addMode == 'bank'
+                            ? 'Enter account number'
+                            : 'Enter card number',
+                        icon: Icons.credit_card_outlined,
+                        controller: _accountController,
+                      ),
+                      _BankFormField(
+                        label: _addMode == 'bank'
+                            ? 'Routing Number'
+                            : 'Expiry (MM/YY)',
+                        hint: _addMode == 'bank' ? '9-digit routing' : '12/29',
+                        icon: Icons.account_tree_outlined,
+                        controller: _routingController,
+                      ),
+                      const SizedBox(height: 10),
+                      SizedBox(
+                        width: double.infinity,
+                        height: 54,
+                        child: ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: theme.primary,
+                            foregroundColor: theme.white,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(15),
+                            ),
+                            elevation: 0,
+                          ),
+                          onPressed: _saving ? null : _submitMethod,
+                          child: Text(
+                            _saving ? 'Saving...' : 'Save Method',
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                      ),
+                      SizedBox(
+                        width: double.infinity,
+                        height: 50,
+                        child: TextButton(
+                          onPressed: _saving
+                              ? null
+                              : () => setState(() {
+                                    _addMode = '';
+                                    _errorText = null;
+                                  }),
+                          child: Text(
+                            'Cancel',
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: theme.textSecondary,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            if (!isAdding)
+              Container(
+                padding: const EdgeInsets.all(24),
+                decoration: BoxDecoration(
+                  border: Border(top: BorderSide(color: theme.border)),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: SizedBox(
+                        height: 54,
+                        child: OutlinedButton(
+                          style: OutlinedButton.styleFrom(
+                            side: BorderSide(color: theme.border),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(15),
+                            ),
+                          ),
+                          onPressed: () => Navigator.of(context).pop(),
+                          child: Text(
+                            'Close',
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                              color: theme.textSecondary,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      flex: 2,
+                      child: SizedBox(
+                        height: 54,
+                        child: ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: theme.primary,
+                            foregroundColor: theme.white,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(15),
+                            ),
+                            elevation: 0,
+                          ),
+                          onPressed: _saving ? null : _saveSettings,
+                          child: Text(
+                            _saving ? 'Saving...' : 'Save Changes',
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
           ],
         ),
       ),
@@ -1218,12 +1665,16 @@ class _StripeConnectBox extends StatelessWidget {
     required this.bg,
     required this.nextLabel,
     required this.dateText,
+    this.amountText = r'$0.00',
+    this.subtitleText = 'Not Connected',
     this.showVerified = false,
   });
 
   final Color bg;
   final String nextLabel;
   final String dateText;
+  final String amountText;
+  final String subtitleText;
   final bool showVerified;
 
   @override
@@ -1259,9 +1710,7 @@ class _StripeConnectBox extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Text(
-            showVerified
-                ? 'Your account is connected and verified'
-                : 'Connected account for automated payouts',
+            subtitleText,
             style: TextStyle(
               fontSize: 12,
               color: Colors.white.withValues(alpha: 0.85),
@@ -1289,9 +1738,9 @@ class _StripeConnectBox extends StatelessWidget {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
-                    const Text(
-                      r'$3,250.00',
-                      style: TextStyle(
+                    Text(
+                      amountText,
+                      style: const TextStyle(
                         fontSize: 20,
                         fontWeight: FontWeight.bold,
                         color: Colors.white,
@@ -1398,11 +1847,13 @@ class _BankFormField extends StatelessWidget {
     required this.label,
     required this.hint,
     required this.icon,
+    this.controller,
   });
 
   final String label;
   final String hint;
   final IconData icon;
+  final TextEditingController? controller;
 
   @override
   Widget build(BuildContext context) {
@@ -1437,6 +1888,7 @@ class _BankFormField extends StatelessWidget {
                 const SizedBox(width: 10),
                 Expanded(
                   child: TextField(
+                    controller: controller,
                     style: TextStyle(fontSize: 14, color: theme.text),
                     decoration: InputDecoration(
                       hintText: hint,

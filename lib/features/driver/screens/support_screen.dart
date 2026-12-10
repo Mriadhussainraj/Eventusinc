@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/services/portal_api.dart';
 import '../../../core/theme/theme_controller.dart';
 
 class DriverSupportScreen extends StatefulWidget {
@@ -10,33 +11,31 @@ class DriverSupportScreen extends StatefulWidget {
 
 class _DriverSupportScreenState extends State<DriverSupportScreen> {
   String? _expandedId;
+  String _dispatchPhone = '';
+  List<({String id, String question, String answer})> _faqs = [];
 
-  static const List<({String id, String question, String answer})> _faqs = [
-    (
-      id: '1',
-      question: 'How do I update my load status?',
-      answer:
-          'Open your active load and tap the status buttons to update. You can mark arrival at pickup, loaded, in transit, and delivered.',
-    ),
-    (
-      id: '2',
-      question: 'How do I upload Proof of Delivery?',
-      answer:
-          "After marking a load as delivered, you'll be prompted to upload a POD photo. You can also access this from the Trip Status screen.",
-    ),
-    (
-      id: '3',
-      question: 'When do I get paid?',
-      answer:
-          'Payments are processed weekly. Check your Earnings section for payout schedule and history.',
-    ),
-    (
-      id: '4',
-      question: 'What if I have a breakdown?',
-      answer:
-          'Use the Emergency button on the navigation screen, or contact dispatch directly. Update your load status to reflect any delays.',
-    ),
-  ];
+  @override
+  void initState() {
+    super.initState();
+    _loadSupport();
+  }
+
+  Future<void> _loadSupport() async {
+    try {
+      final res = await PortalApi.get('/driver/support');
+      if (!mounted) return;
+      final contact = res['contact'] is Map ? res['contact'] as Map : const {};
+      final faqs = (res['faqs'] as List?) ?? const [];
+      setState(() {
+        _dispatchPhone = (contact['phone'] ?? '').toString();
+        _faqs = faqs.whereType<Map>().map((f) => (
+              id: (f['id'] ?? f['_id'] ?? '').toString(),
+              question: (f['question'] ?? '').toString(),
+              answer: (f['answer'] ?? '').toString(),
+            )).toList();
+      });
+    } catch (_) {}
+  }
 
   void _openCreateTicketModal() {
     final subjectController = TextEditingController();
@@ -242,7 +241,37 @@ class _DriverSupportScreenState extends State<DriverSupportScreen> {
                                 ),
                                 elevation: 0,
                               ),
-                              onPressed: () => Navigator.of(ctx).pop(),
+                              onPressed: () async {
+                                final subj = subjectController.text.trim();
+                                final desc = descController.text.trim();
+                                if (subj.isEmpty || desc.isEmpty) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text('Subject and description are required'),
+                                    ),
+                                  );
+                                  return;
+                                }
+                                try {
+                                  await PortalApi.post('/driver/support/tickets', {
+                                    'subject': subj,
+                                    'description': desc,
+                                    'priority': priority.replaceAll(' Priority', ''),
+                                  });
+                                  if (!ctx.mounted || !mounted) return;
+                                  Navigator.of(ctx).pop();
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text('Support ticket submitted'),
+                                    ),
+                                  );
+                                } catch (e) {
+                                  if (!mounted) return;
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(content: Text(e.toString())),
+                                  );
+                                }
+                              },
                               icon: const Icon(Icons.send_outlined, size: 20),
                               label: const Text(
                                 'Submit',
@@ -292,7 +321,7 @@ class _DriverSupportScreenState extends State<DriverSupportScreen> {
                       ? const Color(0xFF3B82F6).withValues(alpha: 0.15)
                       : const Color(0xFFF8FAFC),
                   title: 'Call Dispatch',
-                  sub: '(800) 555-0199',
+                  sub: _dispatchPhone.isNotEmpty ? _dispatchPhone : 'Dispatch Desk',
                   subColor: theme.textSecondary,
                 ),
               ),

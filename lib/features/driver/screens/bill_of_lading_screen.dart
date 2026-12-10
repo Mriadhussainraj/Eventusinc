@@ -1,16 +1,118 @@
 import 'package:flutter/material.dart';
+import '../../../core/services/portal_api.dart';
 import '../../../core/theme/theme_controller.dart';
+import '../../../core/widgets/empty_state_box.dart';
 
-class BillOfLadingScreen extends StatelessWidget {
-  const BillOfLadingScreen({super.key});
+class BillOfLadingScreen extends StatefulWidget {
+  const BillOfLadingScreen({super.key, this.loadId});
 
-  void _showActionToast(BuildContext context, String label) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('$label initiated for BOL #LD-001'),
-        duration: const Duration(seconds: 2),
-      ),
-    );
+  final String? loadId;
+
+  @override
+  State<BillOfLadingScreen> createState() => _BillOfLadingScreenState();
+}
+
+class _BillOfLadingScreenState extends State<BillOfLadingScreen> {
+  bool _loading = true;
+  bool _hasData = false;
+  String _bolNumber = '';
+  String _brokerCompany = '';
+  String _brokerContact = '';
+  String _brokerPhone = '';
+  String _brokerEmail = '';
+  String _pickupName = '';
+  String _pickupAddress = '';
+  String _pickupDate = '';
+  String _pickupTime = '';
+  String _dropoffName = '';
+  String _dropoffAddress = '';
+  String _dropoffDate = '';
+  String _dropoffTime = '';
+  String _pieces = '0';
+  String _weight = '-';
+  String _pallets = '0';
+  String _freightClass = '-';
+  String _description = '-';
+  String _freightCharges = r'$0';
+
+  @override
+  void initState() {
+    super.initState();
+    _loadBol();
+  }
+
+  Future<void> _loadBol() async {
+    final lid = widget.loadId;
+    if (lid == null || lid.isEmpty) {
+      if (mounted) setState(() => _loading = false);
+      return;
+    }
+    try {
+      final res = await PortalApi.get('/driver/loads/$lid/bol');
+      if (!mounted) return;
+      final bol = res['bol'] is Map ? res['bol'] as Map : res;
+      final broker = bol['broker'] is Map ? bol['broker'] as Map : const {};
+      final pickup = bol['pickup'] is Map ? bol['pickup'] as Map : const {};
+      final dropoff = bol['dropoff'] is Map ? bol['dropoff'] as Map : const {};
+      final cargo = bol['cargo'] is Map ? bol['cargo'] as Map : const {};
+      setState(() {
+        _hasData = true;
+        _bolNumber = (bol['bolNumber'] ?? lid).toString();
+        _brokerCompany = (broker['company'] ?? '-').toString();
+        _brokerContact = (broker['name'] ?? '-').toString();
+        _brokerPhone = (broker['phone'] ?? '-').toString();
+        _brokerEmail = (broker['email'] ?? '-').toString();
+        _pickupName = (pickup['facilityName'] ?? pickup['city'] ?? '-').toString();
+        _pickupAddress = [
+          pickup['address']?.toString() ?? '',
+          pickup['city']?.toString() ?? '',
+        ].where((e) => e.isNotEmpty).join('\n');
+        _pickupDate = (pickup['date'] ?? '').toString();
+        _pickupTime = (pickup['time'] ?? '').toString();
+        _dropoffName = (dropoff['facilityName'] ?? dropoff['city'] ?? '-').toString();
+        _dropoffAddress = [
+          dropoff['address']?.toString() ?? '',
+          dropoff['city']?.toString() ?? '',
+        ].where((e) => e.isNotEmpty).join('\n');
+        _dropoffDate = (dropoff['date'] ?? '').toString();
+        _dropoffTime = (dropoff['time'] ?? '').toString();
+        _pieces = '${cargo['pieces'] ?? bol['pieces'] ?? 0}';
+        _weight = (cargo['weightDisplay'] ?? bol['weightDisplay'] ?? '-').toString();
+        _pallets = '${cargo['pallets'] ?? bol['pallets'] ?? 0}';
+        _freightClass = (cargo['freightClass'] ?? bol['freightClass'] ?? '-').toString();
+        _description = (cargo['description'] ?? bol['description'] ?? '-').toString();
+        _freightCharges = (bol['freightCharges'] ?? r'$0').toString();
+        _loading = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _performAction(String label) async {
+    final lid = widget.loadId;
+    if (lid == null || lid.isEmpty) return;
+    try {
+      if (label == 'Share') {
+        await PortalApi.post('/driver/loads/$lid/bol/share', {});
+      } else if (label == 'Print') {
+        await PortalApi.get('/driver/loads/$lid/bol/print');
+      } else {
+        await PortalApi.get('/driver/loads/$lid/bol/download');
+      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('$label completed for BOL #$_bolNumber'),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.toString())),
+      );
+    }
   }
 
   @override
@@ -58,7 +160,9 @@ class BillOfLadingScreen extends StatelessWidget {
                                 ),
                               ),
                               Text(
-                                'Load #LD-001',
+                                _bolNumber.isNotEmpty
+                                    ? 'Load #$_bolNumber'
+                                    : 'Load BOL',
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
                                   fontSize: 12,
@@ -73,7 +177,7 @@ class BillOfLadingScreen extends StatelessWidget {
                   ),
                   const SizedBox(width: 12),
                   InkWell(
-                    onTap: () => _showActionToast(context, 'Download'),
+                    onTap: () => _performAction('Download'),
                     borderRadius: BorderRadius.circular(8),
                     child: Container(
                       padding: const EdgeInsets.symmetric(
@@ -107,7 +211,15 @@ class BillOfLadingScreen extends StatelessWidget {
 
             // Body
             Expanded(
-              child: ListView(
+              child: _loading
+                  ? const Center(child: CircularProgressIndicator())
+                  : !_hasData
+                      ? const EmptyStateBox(
+                          icon: Icons.description_outlined,
+                          title: 'No Bill of Lading available',
+                          subtitle: 'Select an assigned load to view its BOL document',
+                        )
+                      : ListView(
                 padding: const EdgeInsets.all(15),
                 children: [
                   Container(
@@ -182,8 +294,8 @@ class BillOfLadingScreen extends StatelessWidget {
                               const SizedBox(width: 12),
                               Column(
                                 crossAxisAlignment: CrossAxisAlignment.end,
-                                children: const [
-                                  Text(
+                                children: [
+                                  const Text(
                                     'BOL Number',
                                     style: TextStyle(
                                       fontSize: 12,
@@ -191,8 +303,8 @@ class BillOfLadingScreen extends StatelessWidget {
                                     ),
                                   ),
                                   Text(
-                                    'LD-001',
-                                    style: TextStyle(
+                                    _bolNumber.isNotEmpty ? _bolNumber : '-',
+                                    style: const TextStyle(
                                       fontSize: 20,
                                       fontWeight: FontWeight.bold,
                                       color: Colors.white,
@@ -246,22 +358,22 @@ class BillOfLadingScreen extends StatelessWidget {
                                   children: [
                                     _BolInfoRow(
                                       label: 'Company Name',
-                                      value: 'FreightConnect LLC',
+                                      value: _brokerCompany,
                                       theme: theme,
                                     ),
                                     _BolInfoRow(
                                       label: 'Contact Person',
-                                      value: 'John Smith',
+                                      value: _brokerContact,
                                       theme: theme,
                                     ),
                                     _BolInfoRow(
                                       label: 'Phone',
-                                      value: '(555) 123-4567',
+                                      value: _brokerPhone,
                                       theme: theme,
                                     ),
                                     _BolInfoRow(
                                       label: 'Email',
-                                      value: 'dispatch@freightconnect.com',
+                                      value: _brokerEmail,
                                       theme: theme,
                                       isLast: true,
                                     ),
@@ -282,11 +394,11 @@ class BillOfLadingScreen extends StatelessWidget {
                           boxBorder: isDark
                               ? theme.success
                               : const Color(0xFFDCFCE7),
-                          locationName: 'ABC Warehouse Inc.',
+                          locationName: _pickupName,
                           locationNameColor: const Color(0xFF10B981),
-                          address: '123 Industrial Pkwy\nDallas, TX 75001',
-                          date: 'Feb 15, 2026',
-                          time: '08:00 AM',
+                          address: _pickupAddress.isNotEmpty ? _pickupAddress : '-',
+                          date: _pickupDate,
+                          time: _pickupTime,
                         ),
 
                         // Delivery Info
@@ -299,11 +411,11 @@ class BillOfLadingScreen extends StatelessWidget {
                           boxBorder: isDark
                               ? theme.danger
                               : const Color(0xFFFEE2E2),
-                          locationName: 'XYZ Distribution Center',
+                          locationName: _dropoffName,
                           locationNameColor: theme.danger,
-                          address: '456 Commerce Blvd\nHouston, TX 77001',
-                          date: 'Feb 16, 2026',
-                          time: '02:00 PM',
+                          address: _dropoffAddress.isNotEmpty ? _dropoffAddress : '-',
+                          date: _dropoffDate,
+                          time: _dropoffTime,
                         ),
 
                         // Cargo Details
@@ -349,14 +461,14 @@ class BillOfLadingScreen extends StatelessWidget {
                                         Expanded(
                                           child: _CargoStat(
                                             label: 'Pieces',
-                                            value: '48',
+                                            value: _pieces,
                                             theme: theme,
                                           ),
                                         ),
                                         Expanded(
                                           child: _CargoStat(
                                             label: 'Weight',
-                                            value: '24,000 lbs',
+                                            value: _weight,
                                             theme: theme,
                                           ),
                                         ),
@@ -368,14 +480,14 @@ class BillOfLadingScreen extends StatelessWidget {
                                         Expanded(
                                           child: _CargoStat(
                                             label: 'Pallets',
-                                            value: '12',
+                                            value: _pallets,
                                             theme: theme,
                                           ),
                                         ),
                                         Expanded(
                                           child: _CargoStat(
                                             label: 'Class',
-                                            value: 'Class 100',
+                                            value: _freightClass,
                                             theme: theme,
                                           ),
                                         ),
@@ -403,7 +515,7 @@ class BillOfLadingScreen extends StatelessWidget {
                                           ),
                                           const SizedBox(height: 4),
                                           Text(
-                                            'Electronics & Computer Equipment',
+                                            _description,
                                             style: TextStyle(
                                               fontSize: 15,
                                               fontWeight: FontWeight.bold,
@@ -464,7 +576,7 @@ class BillOfLadingScreen extends StatelessWidget {
                                     ),
                                     const SizedBox(width: 8),
                                     Text(
-                                      r'$1,850',
+                                      _freightCharges,
                                       style: TextStyle(
                                         fontSize: 26,
                                         fontWeight: FontWeight.w900,
@@ -539,7 +651,7 @@ class BillOfLadingScreen extends StatelessWidget {
                       label: 'Share',
                       bg: isDark ? theme.border : const Color(0xFFF8FAFC),
                       fg: theme.textSecondary,
-                      onTap: () => _showActionToast(context, 'Share'),
+                      onTap: () => _performAction('Share'),
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -549,7 +661,7 @@ class BillOfLadingScreen extends StatelessWidget {
                       label: 'Print',
                       bg: isDark ? theme.border : const Color(0xFFF8FAFC),
                       fg: theme.textSecondary,
-                      onTap: () => _showActionToast(context, 'Print'),
+                      onTap: () => _performAction('Print'),
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -559,7 +671,7 @@ class BillOfLadingScreen extends StatelessWidget {
                       label: 'Download',
                       bg: theme.primary,
                       fg: Colors.white,
-                      onTap: () => _showActionToast(context, 'Download'),
+                      onTap: () => _performAction('Download'),
                     ),
                   ),
                 ],

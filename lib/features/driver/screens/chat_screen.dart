@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import '../../../core/services/portal_api.dart';
 import '../../../core/theme/theme_controller.dart';
+import '../../../core/widgets/empty_state_box.dart';
 
 class _DriverChatMessage {
   const _DriverChatMessage({
@@ -16,9 +18,16 @@ class _DriverChatMessage {
 }
 
 class DriverChatScreen extends StatefulWidget {
-  const DriverChatScreen({super.key, this.userName = 'Dispatch Office'});
+  const DriverChatScreen({
+    super.key,
+    this.conversationId,
+    this.userName = 'Messages',
+    this.isOnline = false,
+  });
 
+  final String? conversationId;
   final String userName;
+  final bool isOnline;
 
   @override
   State<DriverChatScreen> createState() => _DriverChatScreenState();
@@ -26,32 +35,40 @@ class DriverChatScreen extends StatefulWidget {
 
 class _DriverChatScreenState extends State<DriverChatScreen> {
   final TextEditingController _messageController = TextEditingController();
-  final List<_DriverChatMessage> _messages = [
-    const _DriverChatMessage(
-      id: '1',
-      text: 'Hi, your next load is ready for pickup at Dallas warehouse.',
-      isMe: false,
-      time: '9:45 AM',
-    ),
-    const _DriverChatMessage(
-      id: '2',
-      text: "Got it, I'm about 30 min out.",
-      isMe: true,
-      time: '9:50 AM',
-    ),
-    const _DriverChatMessage(
-      id: '3',
-      text: 'Perfect. Gate code is 4567. Ask for dock 12.',
-      isMe: false,
-      time: '9:52 AM',
-    ),
-    const _DriverChatMessage(
-      id: '4',
-      text: 'Thanks, heading there now.',
-      isMe: true,
-      time: '9:55 AM',
-    ),
-  ];
+  final List<_DriverChatMessage> _messages = [];
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadMessages();
+  }
+
+  Future<void> _loadMessages() async {
+    final convId = widget.conversationId;
+    if (convId == null || convId.isEmpty) {
+      if (mounted) setState(() => _loading = false);
+      return;
+    }
+    try {
+      final res = await PortalApi.get('/driver/messages/conversations/$convId');
+      if (!mounted) return;
+      final list = (res['messages'] as List?) ?? const [];
+      setState(() {
+        _messages
+          ..clear()
+          ..addAll(list.whereType<Map>().map((m) => _DriverChatMessage(
+                id: (m['_id'] ?? m['id'] ?? '').toString(),
+                text: (m['text'] ?? '').toString(),
+                isMe: m['isMe'] == true,
+                time: (m['timeLabel'] ?? m['time'] ?? '').toString(),
+              )));
+        _loading = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
 
   @override
   void dispose() {
@@ -59,24 +76,38 @@ class _DriverChatScreenState extends State<DriverChatScreen> {
     super.dispose();
   }
 
-  void _sendMessage() {
+  Future<void> _sendMessage() async {
     final text = _messageController.text.trim();
     if (text.isEmpty) return;
-    final now = TimeOfDay.now();
-    final hour = now.hourOfPeriod == 0 ? 12 : now.hourOfPeriod;
-    final minute = now.minute.toString().padLeft(2, '0');
-    final suffix = now.period == DayPeriod.am ? 'AM' : 'PM';
-    setState(() {
-      _messages.add(
-        _DriverChatMessage(
-          id: DateTime.now().millisecondsSinceEpoch.toString(),
-          text: text,
-          isMe: true,
-          time: '$hour:$minute $suffix',
-        ),
+    final convId = widget.conversationId;
+    if (convId == null || convId.isEmpty) return;
+
+    _messageController.clear();
+    try {
+      final res = await PortalApi.post(
+        '/driver/messages/conversations/$convId/messages',
+        {'text': text},
       );
-      _messageController.clear();
-    });
+      if (!mounted) return;
+      final m = res['messageData'] ?? res['message'];
+      if (m is Map) {
+        setState(() {
+          _messages.add(_DriverChatMessage(
+            id: (m['_id'] ?? m['id'] ?? DateTime.now().millisecondsSinceEpoch).toString(),
+            text: (m['text'] ?? text).toString(),
+            isMe: true,
+            time: (m['timeLabel'] ?? 'Just now').toString(),
+          ));
+        });
+      } else {
+        await _loadMessages();
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.toString())),
+      );
+    }
   }
 
   @override
@@ -135,23 +166,27 @@ class _DriverChatScreenState extends State<DriverChatScreen> {
                       const SizedBox(height: 2),
                       Row(
                         children: [
-                          Container(
-                            width: 8,
-                            height: 8,
-                            decoration: BoxDecoration(
-                              color: isDark
-                                  ? const Color(0xFF34D399)
-                                  : theme.success,
-                              shape: BoxShape.circle,
+                          if (widget.isOnline) ...[
+                            Container(
+                              width: 8,
+                              height: 8,
+                              decoration: BoxDecoration(
+                                color: isDark
+                                    ? const Color(0xFF34D399)
+                                    : theme.success,
+                                shape: BoxShape.circle,
+                              ),
                             ),
-                          ),
-                          const SizedBox(width: 6),
+                            const SizedBox(width: 6),
+                          ],
                           Text(
-                            'Online',
+                            widget.isOnline ? 'Online' : 'Offline',
                             style: TextStyle(
                               fontSize: 12,
-                              color: isDark
-                                  ? const Color(0xFF34D399)
+                              color: widget.isOnline
+                                  ? (isDark
+                                      ? const Color(0xFF34D399)
+                                      : theme.textSecondary)
                                   : theme.textSecondary,
                             ),
                           ),
@@ -165,9 +200,17 @@ class _DriverChatScreenState extends State<DriverChatScreen> {
           ),
 
           Expanded(
-            child: ListView.builder(
-              padding: const EdgeInsets.fromLTRB(20, 20, 20, 30),
-              itemCount: _messages.length,
+            child: _loading
+                ? const Center(child: CircularProgressIndicator())
+                : _messages.isEmpty
+                    ? const EmptyStateBox(
+                        icon: Icons.chat_bubble_outline,
+                        title: 'No messages yet',
+                        subtitle: 'Send a message to start the conversation',
+                      )
+                    : ListView.builder(
+                        padding: const EdgeInsets.fromLTRB(20, 20, 20, 30),
+                        itemCount: _messages.length,
               itemBuilder: (_, index) {
                 final item = _messages[index];
                 return Align(

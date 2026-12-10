@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import '../../../core/services/portal_api.dart';
 import '../../../core/theme/theme_controller.dart';
 
 class UploadDocumentsScreen extends StatefulWidget {
-  const UploadDocumentsScreen({super.key, this.onGoToEarnings});
+  const UploadDocumentsScreen({super.key, this.onGoToEarnings, this.loadId});
 
   final VoidCallback? onGoToEarnings;
+  final String? loadId;
 
   @override
   State<UploadDocumentsScreen> createState() => _UploadDocumentsScreenState();
@@ -13,49 +15,119 @@ class UploadDocumentsScreen extends StatefulWidget {
 class _UploadDocumentsScreenState extends State<UploadDocumentsScreen> {
   bool _bolUploaded = false;
   bool _photoUploaded = false;
+  bool _submitting = false;
 
-  void _promptUpload(String docType, VoidCallback onConfirm) {
-    showDialog<void>(
+  @override
+  void initState() {
+    super.initState();
+    _loadStatus();
+  }
+
+  Future<void> _loadStatus() async {
+    try {
+      final res = await PortalApi.get('/driver/documents/upload-status');
+      if (!mounted) return;
+      final docs = res['documents'];
+      if (docs is Map) {
+        setState(() {
+          _bolUploaded = docs['bol']?['uploaded'] == true;
+          _photoUploaded = docs['photo']?['uploaded'] == true;
+        });
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _promptUpload(String docType, VoidCallback onConfirm) async {
+    final nameController = TextEditingController(
+      text: docType == 'bol' ? 'bill_of_lading.pdf' : 'delivery_photo.png',
+    );
+    final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Upload Document'),
-        content: Text('Upload $docType document'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Upload $docType document'),
+            const SizedBox(height: 12),
+            TextField(
+              controller: nameController,
+              decoration: const InputDecoration(
+                labelText: 'File Name',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
+            onPressed: () => Navigator.of(ctx).pop(false),
             child: const Text('Cancel'),
           ),
           TextButton(
-            onPressed: () {
-              Navigator.of(ctx).pop();
-              onConfirm();
-            },
+            onPressed: () => Navigator.of(ctx).pop(true),
             child: const Text('Upload'),
           ),
         ],
       ),
     );
+    final fileName = nameController.text.trim();
+    nameController.dispose();
+    if (confirmed != true || fileName.isEmpty) return;
+
+    try {
+      await PortalApi.post('/driver/documents/upload', {
+        'docType': docType,
+        'fileName': fileName,
+        'fileSize': '120 KB',
+        'mimeType': docType == 'bol' ? 'application/pdf' : 'image/png',
+        if (widget.loadId != null) 'loadId': widget.loadId,
+      });
+      if (!mounted) return;
+      onConfirm();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.toString())),
+      );
+    }
   }
 
-  void _handleSubmit() {
+  Future<void> _handleSubmit() async {
+    if (_submitting) return;
     if (_bolUploaded && _photoUploaded) {
-      showDialog<void>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Success'),
-          content: const Text('Documents uploaded successfully!'),
-          actions: [
-            TextButton(
-              onPressed: () {
-                Navigator.of(ctx).pop();
-                Navigator.of(context).popUntil((r) => r.isFirst);
-                widget.onGoToEarnings?.call();
-              },
-              child: const Text('OK'),
-            ),
-          ],
-        ),
-      );
+      setState(() => _submitting = true);
+      try {
+        await PortalApi.post('/driver/documents/submit', {
+          if (widget.loadId != null) 'loadId': widget.loadId,
+        });
+        if (!mounted) return;
+        showDialog<void>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Success'),
+            content: const Text('Documents uploaded successfully!'),
+            actions: [
+              TextButton(
+                onPressed: () {
+                  Navigator.of(ctx).pop();
+                  Navigator.of(context).popUntil((r) => r.isFirst);
+                  widget.onGoToEarnings?.call();
+                },
+                child: const Text('OK'),
+              ),
+            ],
+          ),
+        );
+      } catch (e) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.toString())),
+        );
+      } finally {
+        if (mounted) setState(() => _submitting = false);
+      }
     } else {
       showDialog<void>(
         context: context,

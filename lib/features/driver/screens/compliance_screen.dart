@@ -1,61 +1,73 @@
 import 'package:flutter/material.dart';
+import '../../../core/services/portal_api.dart';
 import '../../../core/theme/theme_controller.dart';
+import '../../../core/widgets/empty_state_box.dart';
 import 'upload_documents_screen.dart';
 
-class DriverComplianceScreen extends StatelessWidget {
+class _DriverComplianceDoc {
+  const _DriverComplianceDoc({
+    required this.id,
+    required this.type,
+    required this.category,
+    required this.expiry,
+    required this.status,
+    this.actionLabel,
+  });
+
+  final String id;
+  final String type;
+  final String category;
+  final String expiry;
+  final String status;
+  final String? actionLabel;
+}
+
+class DriverComplianceScreen extends StatefulWidget {
   const DriverComplianceScreen({super.key, this.onGoToEarnings});
 
   final VoidCallback? onGoToEarnings;
 
-  static const List<({
-    String id,
-    String type,
-    String category,
-    String expiry,
-    String status,
-    String? actionLabel,
-  })> _documents = [
-    (
-      id: '1',
-      type: 'CDL License',
-      category: 'License',
-      expiry: 'Expires Dec 15, 2026',
-      status: 'Active',
-      actionLabel: null,
-    ),
-    (
-      id: '2',
-      type: 'Medical Certificate',
-      category: 'Medical',
-      expiry: 'Expires Mar 20, 2026',
-      status: 'Expiring Soon',
-      actionLabel: 'Upload Updated Document',
-    ),
-    (
-      id: '3',
-      type: 'Drug Test Results',
-      category: 'Testing',
-      expiry: 'Expires Aug 01, 2026',
-      status: 'Active',
-      actionLabel: null,
-    ),
-    (
-      id: '4',
-      type: 'Motor Vehicle Record',
-      category: 'Record',
-      expiry: 'Expires Jul 15, 2026',
-      status: 'Active',
-      actionLabel: null,
-    ),
-    (
-      id: '5',
-      type: 'HazMat Endorsement',
-      category: 'Endorsement',
-      expiry: 'Expires Jan 31, 2026',
-      status: 'Expired',
-      actionLabel: 'Renew Now',
-    ),
-  ];
+  @override
+  State<DriverComplianceScreen> createState() => _DriverComplianceScreenState();
+}
+
+class _DriverComplianceScreenState extends State<DriverComplianceScreen> {
+  bool _loading = true;
+  int _activeCount = 0;
+  int _expiringCount = 0;
+  int _expiredCount = 0;
+  List<_DriverComplianceDoc> _documents = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadCompliance();
+  }
+
+  Future<void> _loadCompliance() async {
+    try {
+      final res = await PortalApi.get('/driver/compliance');
+      if (!mounted) return;
+      final summary = res['summary'] is Map ? res['summary'] as Map : const {};
+      final docs = (res['documents'] as List?) ?? const [];
+      setState(() {
+        _activeCount = int.tryParse('${summary['active'] ?? 0}') ?? 0;
+        _expiringCount = int.tryParse('${summary['expiringSoon'] ?? summary['expiring'] ?? 0}') ?? 0;
+        _expiredCount = int.tryParse('${summary['expired'] ?? 0}') ?? 0;
+        _documents = docs.whereType<Map>().map((d) => _DriverComplianceDoc(
+              id: (d['docCode'] ?? d['_id'] ?? d['id'] ?? '').toString(),
+              type: (d['type'] ?? '').toString(),
+              category: (d['category'] ?? '').toString(),
+              expiry: (d['expiryText'] ?? d['expiryDate'] ?? '').toString(),
+              status: (d['status'] ?? 'Pending').toString(),
+              actionLabel: d['actionLabel']?.toString(),
+            )).toList();
+        _loading = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -64,44 +76,65 @@ class DriverComplianceScreen extends StatelessWidget {
 
     return Scaffold(
       backgroundColor: theme.background,
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 15, 16, 100),
-        children: [
-          // Stats Header
-          Row(
-            children: [
-              Expanded(
-                child: _ComplianceStatCard(
-                  icon: Icons.check_circle_outline,
-                  color: theme.success,
-                  value: '3',
-                  label: 'Active',
+      body: RefreshIndicator(
+        onRefresh: _loadCompliance,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 15, 16, 100),
+          children: [
+            // Stats Header
+            Row(
+              children: [
+                Expanded(
+                  child: _ComplianceStatCard(
+                    icon: Icons.check_circle_outline,
+                    color: theme.success,
+                    value: '$_activeCount',
+                    label: 'Active',
+                  ),
                 ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _ComplianceStatCard(
-                  icon: Icons.access_time,
-                  color: theme.warning,
-                  value: '1',
-                  label: 'Expiring',
+                const SizedBox(width: 12),
+                Expanded(
+                  child: _ComplianceStatCard(
+                    icon: Icons.access_time,
+                    color: theme.warning,
+                    value: '$_expiringCount',
+                    label: 'Expiring',
+                  ),
                 ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _ComplianceStatCard(
-                  icon: Icons.error_outline,
-                  color: theme.danger,
-                  value: '1',
-                  label: 'Expired',
+                const SizedBox(width: 12),
+                Expanded(
+                  child: _ComplianceStatCard(
+                    icon: Icons.error_outline,
+                    color: theme.danger,
+                    value: '$_expiredCount',
+                    label: 'Expired',
+                  ),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 20),
+              ],
+            ),
+            const SizedBox(height: 20),
 
-          // Document Cards
-          ..._documents.map((doc) {
+            if (_loading)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 40),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (_documents.isEmpty)
+              Container(
+                decoration: BoxDecoration(
+                  color: theme.card,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: theme.border),
+                ),
+                child: const EmptyStateBox(
+                  icon: Icons.verified_user_outlined,
+                  title: 'No compliance documents yet',
+                  subtitle: 'Uploaded CDL, medical, and insurance files will appear here',
+                ),
+              )
+            else
+              // Document Cards
+              ..._documents.map((doc) {
             Color statusText;
             Color statusBg;
             switch (doc.status) {
@@ -224,15 +257,16 @@ class DriverComplianceScreen extends StatelessWidget {
                           ),
                           elevation: 0,
                         ),
-                        onPressed: () {
-                          Navigator.push(
+                        onPressed: () async {
+                          await Navigator.push(
                             context,
                             MaterialPageRoute(
                               builder: (_) => UploadDocumentsScreen(
-                                onGoToEarnings: onGoToEarnings,
+                                onGoToEarnings: widget.onGoToEarnings,
                               ),
                             ),
                           );
+                          _loadCompliance();
                         },
                         child: Text(
                           doc.actionLabel!,
@@ -248,7 +282,8 @@ class DriverComplianceScreen extends StatelessWidget {
               ),
             );
           }),
-        ],
+          ],
+        ),
       ),
     );
   }

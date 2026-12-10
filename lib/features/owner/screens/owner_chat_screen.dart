@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import '../../../core/services/portal_api.dart';
 import '../../../core/theme/theme_controller.dart';
+import '../../../core/widgets/empty_state_box.dart';
 import 'owner_messages_screen.dart';
 
 class _OwnerChatMsg {
@@ -32,45 +34,40 @@ class OwnerChatScreen extends StatefulWidget {
 
 class _OwnerChatScreenState extends State<OwnerChatScreen> {
   final TextEditingController _controller = TextEditingController();
-  final List<_OwnerChatMsg> _messages = [
-    const _OwnerChatMsg(
-      id: '1',
-      text: 'Just passed Lubbock, making good time.',
-      time: '10:15 AM',
-      isSent: false,
-    ),
-    const _OwnerChatMsg(
-      id: '2',
-      text: 'Great! Any issues with the load?',
-      time: '10:18 AM',
-      isSent: true,
-    ),
-    const _OwnerChatMsg(
-      id: '3',
-      text: 'All good. Weather is clear. ETA about 2 hours to Denver.',
-      time: '10:20 AM',
-      isSent: false,
-    ),
-    const _OwnerChatMsg(
-      id: '4',
-      text:
-          "Perfect. The receiver is expecting delivery by 8 PM. You're well ahead of schedule.",
-      time: '10:22 AM',
-      isSent: true,
-    ),
-    const _OwnerChatMsg(
-      id: '5',
-      text: 'Will let you know when I arrive at the facility.',
-      time: '10:25 AM',
-      isSent: false,
-    ),
-    const _OwnerChatMsg(
-      id: '6',
-      text: 'Just passed Lubbock, ETA 2 hours to Denver',
-      time: '10:30 AM',
-      isSent: false,
-    ),
-  ];
+  final List<_OwnerChatMsg> _messages = [];
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadMessages();
+  }
+
+  Future<void> _loadMessages() async {
+    final cid = widget.participant.id;
+    if (cid.isEmpty) {
+      if (mounted) setState(() => _loading = false);
+      return;
+    }
+    try {
+      final res = await PortalApi.get('/owner/messages/conversations/$cid');
+      if (!mounted) return;
+      final list = (res['messages'] as List?) ?? const [];
+      setState(() {
+        _messages
+          ..clear()
+          ..addAll(list.whereType<Map>().map((m) => _OwnerChatMsg(
+                id: (m['_id'] ?? m['id'] ?? '').toString(),
+                text: (m['text'] ?? '').toString(),
+                time: (m['timeLabel'] ?? m['time'] ?? '').toString(),
+                isSent: m['isMe'] == true || m['isSent'] == true,
+              )));
+        _loading = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
 
   @override
   void dispose() {
@@ -78,24 +75,34 @@ class _OwnerChatScreenState extends State<OwnerChatScreen> {
     super.dispose();
   }
 
-  void _send() {
+  Future<void> _send() async {
     final text = _controller.text.trim();
-    if (text.isEmpty) return;
-    final now = TimeOfDay.now();
-    final hour = now.hourOfPeriod == 0 ? 12 : now.hourOfPeriod;
-    final min = now.minute.toString().padLeft(2, '0');
-    final suffix = now.period == DayPeriod.am ? 'AM' : 'PM';
-    setState(() {
-      _messages.add(
-        _OwnerChatMsg(
-          id: DateTime.now().millisecondsSinceEpoch.toString(),
-          text: text,
-          time: '$hour:$min $suffix',
-          isSent: true,
-        ),
+    final cid = widget.participant.id;
+    if (text.isEmpty || cid.isEmpty) return;
+    _controller.clear();
+    try {
+      final res = await PortalApi.post(
+        '/owner/messages/conversations/$cid/messages',
+        {'text': text},
       );
-      _controller.clear();
-    });
+      if (!mounted) return;
+      final m = res['messageData'] ?? res['message'];
+      if (m is Map) {
+        setState(() {
+          _messages.add(_OwnerChatMsg(
+            id: (m['_id'] ?? m['id'] ?? DateTime.now().millisecondsSinceEpoch).toString(),
+            text: (m['text'] ?? text).toString(),
+            time: (m['timeLabel'] ?? 'Just now').toString(),
+            isSent: true,
+          ));
+        });
+      } else {
+        await _loadMessages();
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+    }
   }
 
   @override
@@ -226,8 +233,16 @@ class _OwnerChatScreenState extends State<OwnerChatScreen> {
             ),
 
             Expanded(
-              child: ListView.builder(
-                padding: const EdgeInsets.fromLTRB(20, 20, 20, 30),
+              child: _loading
+                  ? const Center(child: CircularProgressIndicator())
+                  : _messages.isEmpty
+                      ? const EmptyStateBox(
+                          icon: Icons.chat_bubble_outline,
+                          title: 'No messages yet',
+                          subtitle: 'Send a message to start the conversation',
+                        )
+                      : ListView.builder(
+                          padding: const EdgeInsets.fromLTRB(20, 20, 20, 30),
                 itemCount: _messages.length,
                 itemBuilder: (_, idx) {
                   final msg = _messages[idx];

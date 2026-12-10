@@ -1,14 +1,27 @@
 import 'package:flutter/material.dart';
 import '../../../core/auth/auth_controller.dart';
+import '../../../core/services/portal_api.dart';
 import '../../../core/theme/theme_controller.dart';
 
-class DriverProfileScreen extends StatelessWidget {
+class DriverProfileScreen extends StatefulWidget {
   const DriverProfileScreen({
     super.key,
     required this.onSelectRoute,
   });
 
   final ValueChanged<String> onSelectRoute;
+
+  @override
+  State<DriverProfileScreen> createState() => _DriverProfileScreenState();
+}
+
+class _DriverProfileScreenState extends State<DriverProfileScreen> {
+  String _name = '';
+  String _email = '';
+  String _phone = '';
+  String _licenseNumber = '';
+  String _cdlClass = '';
+  String _truckId = '';
 
   static const List<({String title, IconData icon, String screen})> _menuItems =
       [
@@ -40,16 +53,98 @@ class DriverProfileScreen extends StatelessWidget {
   ];
 
   @override
+  void initState() {
+    super.initState();
+    _loadProfile();
+  }
+
+  Future<void> _loadProfile() async {
+    try {
+      final res = await PortalApi.get('/driver/profile');
+      if (!mounted) return;
+      final p = res['profile'] is Map ? res['profile'] as Map : res;
+      final personal = p['personal'] is Map ? p['personal'] as Map : const {};
+      final creds = p['credentials'] is Map ? p['credentials'] as Map : const {};
+      setState(() {
+        _name = (personal['name'] ?? p['name'] ?? '').toString();
+        _email = (personal['email'] ?? p['email'] ?? '').toString();
+        _phone = (personal['phone'] ?? '').toString();
+        _licenseNumber = (creds['licenseNumber'] ?? '').toString();
+        _cdlClass = (creds['cdlClass'] ?? '').toString();
+        _truckId = (creds['truckId'] ?? '').toString();
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _openEditModal() async {
+    final nameCtrl = TextEditingController(
+      text: _name.isNotEmpty ? _name : (context.auth.user?['name']?.toString() ?? ''),
+    );
+    final phoneCtrl = TextEditingController(text: _phone);
+    final licCtrl = TextEditingController(text: _licenseNumber);
+    final cdlCtrl = TextEditingController(text: _cdlClass);
+    final truckCtrl = TextEditingController(text: _truckId);
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Edit Profile'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Name')),
+              TextField(controller: phoneCtrl, decoration: const InputDecoration(labelText: 'Phone')),
+              TextField(controller: licCtrl, decoration: const InputDecoration(labelText: 'License')),
+              TextField(controller: cdlCtrl, decoration: const InputDecoration(labelText: 'CDL Class')),
+              TextField(controller: truckCtrl, decoration: const InputDecoration(labelText: 'Truck #')),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Save')),
+        ],
+      ),
+    );
+    if (saved == true) {
+      try {
+        await PortalApi.patch('/driver/profile', {
+          'name': nameCtrl.text.trim(),
+          'phone': phoneCtrl.text.trim(),
+          'credentials': {
+            'licenseNumber': licCtrl.text.trim(),
+            'cdlClass': cdlCtrl.text.trim(),
+            'truckId': truckCtrl.text.trim(),
+          },
+        });
+        await _loadProfile();
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+        }
+      }
+    }
+    nameCtrl.dispose();
+    phoneCtrl.dispose();
+    licCtrl.dispose();
+    cdlCtrl.dispose();
+    truckCtrl.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final theme = context.appTheme;
     final isDark = context.isDarkTheme;
     final user = context.auth.user;
-    final name = (user?['name']?.toString().isNotEmpty ?? false)
-        ? user!['name'].toString()
-        : 'Numan Zafar';
-    final email = (user?['email']?.toString().isNotEmpty ?? false)
-        ? user!['email'].toString()
-        : 'numan@eventus.com';
+    final name = _name.isNotEmpty
+        ? _name
+        : ((user?['name']?.toString().isNotEmpty ?? false)
+            ? user!['name'].toString()
+            : 'Driver');
+    final email = _email.isNotEmpty
+        ? _email
+        : (user?['email']?.toString() ?? '');
 
     return Container(
       color: theme.background,
@@ -132,21 +227,23 @@ class DriverProfileScreen extends StatelessWidget {
           _ProfileCard(
             icon: Icons.person_outline,
             title: 'Personal',
+            onEdit: _openEditModal,
             rows: [
               ('Name', name),
-              ('Email', email),
-              ('Phone', '+1234 567 8901'),
+              ('Email', email.isNotEmpty ? email : '-'),
+              ('Phone', _phone.isNotEmpty ? _phone : '-'),
             ],
           ),
 
           // Driver Credentials Card
-          const _ProfileCard(
+          _ProfileCard(
             icon: Icons.shield_outlined,
             title: 'Driver Credentials',
+            onEdit: _openEditModal,
             rows: [
-              ('License', 'DL-123456'),
-              ('CDL Class', 'Class A'),
-              ('Truck #', 'TRK-1001'),
+              ('License', _licenseNumber.isNotEmpty ? _licenseNumber : '-'),
+              ('CDL Class', _cdlClass.isNotEmpty ? _cdlClass : '-'),
+              ('Truck #', _truckId.isNotEmpty ? _truckId : '-'),
             ],
           ),
 
@@ -170,7 +267,7 @@ class DriverProfileScreen extends StatelessWidget {
                 final item = _menuItems[index];
                 final isLast = index == _menuItems.length - 1;
                 return InkWell(
-                  onTap: () => onSelectRoute(item.screen),
+                  onTap: () => widget.onSelectRoute(item.screen),
                   child: Container(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
@@ -273,11 +370,13 @@ class _ProfileCard extends StatelessWidget {
     required this.icon,
     required this.title,
     required this.rows,
+    this.onEdit,
   });
 
   final IconData icon;
   final String title;
   final List<(String, String)> rows;
+  final VoidCallback? onEdit;
 
   @override
   Widget build(BuildContext context) {
@@ -322,19 +421,22 @@ class _ProfileCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              Row(
-                children: [
-                  Icon(Icons.edit, size: 14, color: theme.primary),
-                  const SizedBox(width: 6),
-                  Text(
-                    'Edit',
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                      color: theme.primary,
+              InkWell(
+                onTap: onEdit,
+                child: Row(
+                  children: [
+                    Icon(Icons.edit, size: 14, color: theme.primary),
+                    const SizedBox(width: 6),
+                    Text(
+                      'Edit',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: theme.primary,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ],
           ),

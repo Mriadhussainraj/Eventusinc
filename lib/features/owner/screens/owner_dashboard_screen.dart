@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
+import '../../../core/services/auth_api.dart';
+import '../../../core/services/portal_api.dart';
 import '../../../core/theme/theme_controller.dart';
+import '../../../core/widgets/empty_state_box.dart';
 import '../../../core/widgets/global_header.dart';
 
 class OwnerDashboardScreen extends StatefulWidget {
@@ -15,26 +18,204 @@ class OwnerDashboardScreen extends StatefulWidget {
 }
 
 class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
-  static const List<({String id, String route, String price})> _availableLoads = [
-    (id: 'LD-003', route: 'Los Angeles → Salt Lake City', price: r'$2890'),
-    (id: 'LD-004', route: 'Chicago → Nashville', price: r'$1450'),
-    (id: 'LD-005', route: 'Atlanta → Miami', price: r'$1680'),
-  ];
+  bool _loading = true;
+  int _activeLoadsCount = 0;
+  int _completedLoadsCount = 0;
+  String _revenueThisMonth = r'$0';
+  int _availableDriversCount = 0;
 
-  static const List<({String initials, String name, String location, String loads})>
-      _availableDrivers = [
-    (
-      initials: 'CR',
-      name: 'Carlos Rivera',
-      location: 'Oklahoma City, OK',
-      loads: '312 loads',
-    ),
-  ];
+  List<({String id, String route, String price})> _availableLoads = [];
+  List<({String id, String initials, String name, String location, String loads})>
+      _availableDrivers = [];
+  List<
+      ({
+        String loadId,
+        String status,
+        String price,
+        double progress,
+        String pickup,
+        String dropoff,
+        String eta,
+        String driverName,
+        String driverInitial,
+      })> _activeDeliveries = [];
+  List<({String route, String rate, String price, String match})>
+      _aiRecommended = [];
+  List<
+      ({
+        String initials,
+        String name,
+        String loc,
+        String status,
+        Color color,
+      })> _driverStatus = [];
+  List<({IconData icon, String text, String time})> _recentActivity = [];
+  List<({String id, String route, String price})> _recentCompletions = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadDashboard();
+  }
+
+  IconData _activityIcon(String type) {
+    switch (type.toLowerCase()) {
+      case 'payment':
+        return Icons.attach_money;
+      case 'location':
+        return Icons.location_on_outlined;
+      case 'compliance':
+        return Icons.shield_outlined;
+      case 'document':
+        return Icons.description_outlined;
+      default:
+        return Icons.inventory_2_outlined;
+    }
+  }
+
+  Color _driverColor(String status) {
+    switch (status) {
+      case 'On Route':
+        return const Color(0xFF10B981);
+      case 'Available':
+        return const Color(0xFF3B82F6);
+      case 'Resting':
+        return const Color(0xFFF59E0B);
+      default:
+        return const Color(0xFF9CA3AF);
+    }
+  }
+
+  Future<void> _loadDashboard() async {
+    try {
+      final res = await PortalApi.get('/owner/dashboard');
+      if (!mounted) return;
+      final header = res['header'] is Map
+          ? Map<String, dynamic>.from(res['header'] as Map)
+          : const <String, dynamic>{};
+      if (header['unreadMessagesCount'] != null) {
+        PortalApi.ownerUnreadMessages.value =
+            int.tryParse('${header['unreadMessagesCount']}') ?? 0;
+      }
+      if (header['unreadNotificationsCount'] != null) {
+        PortalApi.ownerUnreadNotifications.value =
+            int.tryParse('${header['unreadNotificationsCount']}') ?? 0;
+      }
+
+      final stats = res['stats'] is Map
+          ? Map<String, dynamic>.from(res['stats'] as Map)
+          : const <String, dynamic>{};
+      final assignOpts = res['assignModalOptions'] is Map
+          ? Map<String, dynamic>.from(res['assignModalOptions'] as Map)
+          : const <String, dynamic>{};
+      final rawAvailLoads = (assignOpts['availableLoads'] as List?) ?? const [];
+      final rawAvailDrivers =
+          (assignOpts['availableDrivers'] as List?) ?? const [];
+      final rawDeliveries = (res['activeDeliveries'] as List?) ?? const [];
+      final rawAi = (res['aiRecommendedLoads'] as List?) ?? const [];
+      final rawDrivers = (res['driverStatus'] as List?) ?? const [];
+      final rawActivity = (res['recentActivity'] as List?) ?? const [];
+      final rawCompletions = (res['recentCompletions'] as List?) ?? const [];
+
+      setState(() {
+        _activeLoadsCount =
+            int.tryParse('${stats['activeLoads'] ?? 0}') ?? 0;
+        _completedLoadsCount =
+            int.tryParse('${stats['completedLoads'] ?? 0}') ?? 0;
+        _revenueThisMonth =
+            (stats['revenueThisMonth'] ?? r'$0').toString();
+        _availableDriversCount =
+            int.tryParse('${stats['availableDrivers'] ?? 0}') ?? 0;
+
+        _availableLoads = rawAvailLoads.whereType<Map>().map((l) {
+          final m = Map<String, dynamic>.from(l);
+          return (
+            id: (m['id'] ?? m['loadId'] ?? '').toString(),
+            route: (m['route'] ?? '').toString(),
+            price: (m['price'] ?? r'$0').toString(),
+          );
+        }).toList();
+
+        _availableDrivers = rawAvailDrivers.whereType<Map>().map((d) {
+          final m = Map<String, dynamic>.from(d);
+          return (
+            id: (m['id'] ?? '').toString(),
+            initials: (m['initials'] ?? 'D').toString(),
+            name: (m['name'] ?? '').toString(),
+            location: (m['location'] ?? '-').toString(),
+            loads: (m['loads'] ?? '0 loads').toString(),
+          );
+        }).toList();
+
+        _activeDeliveries = rawDeliveries.whereType<Map>().map((d) {
+          final m = Map<String, dynamic>.from(d);
+          return (
+            loadId: (m['loadId'] ?? '').toString(),
+            status: (m['status'] ?? 'Assigned').toString(),
+            price: (m['price'] ?? r'$0').toString(),
+            progress:
+                (double.tryParse('${m['progress'] ?? 0.1}') ?? 0.1).clamp(0.0, 1.0),
+            pickup: (m['pickup'] ?? '').toString(),
+            dropoff: (m['dropoff'] ?? '').toString(),
+            eta: (m['eta'] ?? '').toString(),
+            driverName: (m['driverName'] ?? 'Driver').toString(),
+            driverInitial: (m['driverInitial'] ?? 'D').toString(),
+          );
+        }).toList();
+
+        _aiRecommended = rawAi.whereType<Map>().map((a) {
+          final m = Map<String, dynamic>.from(a);
+          return (
+            route: (m['route'] ?? '').toString(),
+            rate: (m['rate'] ?? r'$0/mi').toString(),
+            price: (m['price'] ?? r'$0').toString(),
+            match: (m['match'] ?? '90% match').toString(),
+          );
+        }).toList();
+
+        _driverStatus = rawDrivers.whereType<Map>().map((d) {
+          final m = Map<String, dynamic>.from(d);
+          final status = (m['status'] ?? 'Available').toString();
+          return (
+            initials: (m['initials'] ?? 'D').toString(),
+            name: (m['name'] ?? '').toString(),
+            loc: (m['location'] ?? '-').toString(),
+            status: status,
+            color: _driverColor(status),
+          );
+        }).toList();
+
+        _recentActivity = rawActivity.whereType<Map>().map((a) {
+          final m = Map<String, dynamic>.from(a);
+          return (
+            icon: _activityIcon((m['iconType'] ?? '').toString()),
+            text: (m['text'] ?? '').toString(),
+            time: (m['time'] ?? '').toString(),
+          );
+        }).toList();
+
+        _recentCompletions = rawCompletions.whereType<Map>().map((c) {
+          final m = Map<String, dynamic>.from(c);
+          return (
+            id: (m['id'] ?? '').toString(),
+            route: (m['route'] ?? '').toString(),
+            price: (m['price'] ?? r'$0').toString(),
+          );
+        }).toList();
+
+        _loading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _loading = false);
+    }
+  }
 
   void _openAssignModal() {
     int selectedLoadIdx = 0;
     int selectedDriverIdx = 0;
     bool showLoadPicker = false;
+    bool submitting = false;
 
     showDialog<void>(
       context: context,
@@ -44,7 +225,72 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
           builder: (ctx, setModalState) {
             final theme = context.appTheme;
             final isDark = context.isDarkTheme;
+
+            if (_availableLoads.isEmpty || _availableDrivers.isEmpty) {
+              return Dialog(
+                backgroundColor: theme.card,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                insetPadding: const EdgeInsets.symmetric(horizontal: 24),
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Assign Driver',
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.bold,
+                          color: theme.text,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      EmptyStateBox(
+                        icon: Icons.assignment_late_outlined,
+                        title: _availableLoads.isEmpty
+                            ? 'No available loads'
+                            : 'No available drivers',
+                        subtitle: _availableLoads.isEmpty
+                            ? 'Post or wait for available loads before assigning.'
+                            : 'Add or activate a driver before assigning a load.',
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 20,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton(
+                          style: OutlinedButton.styleFrom(
+                            side: BorderSide(color: theme.border),
+                            padding: const EdgeInsets.symmetric(vertical: 14),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                          onPressed: () => Navigator.of(ctx).pop(),
+                          child: Text(
+                            'Close',
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: theme.text,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }
+
             final currentLoad = _availableLoads[selectedLoadIdx];
+            final currentDriver = _availableDrivers[selectedDriverIdx];
 
             return Dialog(
               backgroundColor: theme.card,
@@ -311,10 +557,50 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
                               ),
                               elevation: 0,
                             ),
-                            onPressed: () => Navigator.of(ctx).pop(),
-                            child: const Text(
-                              'Assign',
-                              style: TextStyle(
+                            onPressed: submitting
+                                ? null
+                                : () async {
+                                    setModalState(() => submitting = true);
+                                    try {
+                                      final res = await PortalApi.post(
+                                        '/owner/loads/${currentLoad.id}/assign',
+                                        {'driverId': currentDriver.id},
+                                      );
+                                      if (ctx.mounted) {
+                                        Navigator.of(ctx).pop();
+                                      }
+                                      if (mounted) {
+                                        ScaffoldMessenger.of(context)
+                                            .showSnackBar(
+                                          SnackBar(
+                                            content: Text(
+                                              (res['message'] ??
+                                                      'Driver assigned')
+                                                  .toString(),
+                                            ),
+                                          ),
+                                        );
+                                        _loadDashboard();
+                                      }
+                                    } catch (e) {
+                                      setModalState(() => submitting = false);
+                                      if (mounted) {
+                                        ScaffoldMessenger.of(context)
+                                            .showSnackBar(
+                                          SnackBar(
+                                            content: Text(
+                                              e is ApiException
+                                                  ? e.message
+                                                  : 'Failed to assign driver',
+                                            ),
+                                          ),
+                                        );
+                                      }
+                                    }
+                                  },
+                            child: Text(
+                              submitting ? 'Assigning...' : 'Assign',
+                              style: const TextStyle(
                                 fontSize: 14,
                                 fontWeight: FontWeight.w700,
                               ),
@@ -346,88 +632,96 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
           children: [
             GlobalHeader(onNavigate: widget.onNavigate),
             Expanded(
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 60),
-                children: [
-                  // 2x2 Stats Grid
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _OwnerStatCard(
-                          icon: Icon(
-                            Icons.inventory_2_outlined,
-                            size: 20,
-                            color: isDark
-                                ? const Color(0xFF60A5FA)
-                                : const Color(0xFF3B82F6),
+              child: _loading
+                  ? Center(
+                      child: CircularProgressIndicator(color: theme.primary),
+                    )
+                  : RefreshIndicator(
+                      color: theme.primary,
+                      onRefresh: _loadDashboard,
+                      child: ListView(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        padding: const EdgeInsets.fromLTRB(20, 16, 20, 60),
+                        children: [
+                          // 2x2 Stats Grid
+                          Row(
+                            children: [
+                              Expanded(
+                                child: _OwnerStatCard(
+                                  icon: Icon(
+                                    Icons.inventory_2_outlined,
+                                    size: 20,
+                                    color: isDark
+                                        ? const Color(0xFF60A5FA)
+                                        : const Color(0xFF3B82F6),
+                                  ),
+                                  iconBg: isDark
+                                      ? const Color(0xFF1E3A8A)
+                                      : const Color(0xFFEFF6FF),
+                                  value: '$_activeLoadsCount',
+                                  label: 'Active Loads',
+                                ),
+                              ),
+                              const SizedBox(width: 14),
+                              Expanded(
+                                child: _OwnerStatCard(
+                                  icon: Icon(
+                                    Icons.check_circle_outline,
+                                    size: 20,
+                                    color: isDark
+                                        ? const Color(0xFF34D399)
+                                        : const Color(0xFF10B981),
+                                  ),
+                                  iconBg: isDark
+                                      ? const Color(0xFF064E3B)
+                                      : const Color(0xFFECFDF5),
+                                  value: '$_completedLoadsCount',
+                                  label: 'Completed Loads',
+                                ),
+                              ),
+                            ],
                           ),
-                          iconBg: isDark
-                              ? const Color(0xFF1E3A8A)
-                              : const Color(0xFFEFF6FF),
-                          value: '2',
-                          label: 'Active Loads',
-                        ),
-                      ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: _OwnerStatCard(
-                          icon: Icon(
-                            Icons.check_circle_outline,
-                            size: 20,
-                            color: isDark
-                                ? const Color(0xFF34D399)
-                                : const Color(0xFF10B981),
+                          const SizedBox(height: 14),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: _OwnerStatCard(
+                                  icon: Text(
+                                    r'$',
+                                    style: TextStyle(
+                                      color: isDark
+                                          ? const Color(0xFFFBBF24)
+                                          : const Color(0xFFF59E0B),
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 16,
+                                    ),
+                                  ),
+                                  iconBg: isDark
+                                      ? const Color(0xFF451A03)
+                                      : const Color(0xFFFEF3C7),
+                                  value: _revenueThisMonth,
+                                  label: 'Revenue (This Month)',
+                                ),
+                              ),
+                              const SizedBox(width: 14),
+                              Expanded(
+                                child: _OwnerStatCard(
+                                  icon: Icon(
+                                    Icons.people_outline,
+                                    size: 20,
+                                    color: isDark
+                                        ? const Color(0xFFA78BFA)
+                                        : const Color(0xFF8B5CF6),
+                                  ),
+                                  iconBg: isDark
+                                      ? const Color(0xFF2E1065)
+                                      : const Color(0xFFF3E8FF),
+                                  value: '$_availableDriversCount',
+                                  label: 'Available Drivers',
+                                ),
+                              ),
+                            ],
                           ),
-                          iconBg: isDark
-                              ? const Color(0xFF064E3B)
-                              : const Color(0xFFECFDF5),
-                          value: '2',
-                          label: 'Completed Loads',
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _OwnerStatCard(
-                          icon: Text(
-                            r'$',
-                            style: TextStyle(
-                              color: isDark
-                                  ? const Color(0xFFFBBF24)
-                                  : const Color(0xFFF59E0B),
-                              fontWeight: FontWeight.bold,
-                              fontSize: 16,
-                            ),
-                          ),
-                          iconBg: isDark
-                              ? const Color(0xFF451A03)
-                              : const Color(0xFFFEF3C7),
-                          value: r'$12,350',
-                          label: 'Revenue (This Month)',
-                        ),
-                      ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: _OwnerStatCard(
-                          icon: Icon(
-                            Icons.people_outline,
-                            size: 20,
-                            color: isDark
-                                ? const Color(0xFFA78BFA)
-                                : const Color(0xFF8B5CF6),
-                          ),
-                          iconBg: isDark
-                              ? const Color(0xFF2E1065)
-                              : const Color(0xFFF3E8FF),
-                          value: '1',
-                          label: 'Available Drivers',
-                        ),
-                      ),
-                    ],
-                  ),
 
                   const SizedBox(height: 20),
 
@@ -523,7 +817,7 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              'You have 2 loads assigned',
+                              'You have ${_activeDeliveries.length} ${_activeDeliveries.length == 1 ? 'load' : 'loads'} assigned',
                               style: TextStyle(
                                 fontSize: 13,
                                 color: theme.textSecondary,
@@ -548,37 +842,33 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
                   ),
                   const SizedBox(height: 16),
 
-                  // Delivery Card 1
-                  const _OwnerDeliveryCard(
-                    status: 'In Transit',
-                    isInTransit: true,
-                    loadId: 'LD-001',
-                    price: r'$2,075',
-                    progress: 0.65,
-                    showMidDot: true,
-                    pickup: '1200 Industrial Blvd, Dallas, TX',
-                    dropoff: '4500 Commerce Dr, Denver, CO',
-                    eta: 'ETA: 3h 45m',
-                    driverInitial: 'M',
-                    avatarBg: Color(0xFFCAA052),
-                    driverName: 'Marcus Johnson',
-                  ),
-
-                  // Delivery Card 2
-                  const _OwnerDeliveryCard(
-                    status: 'Assigned',
-                    isInTransit: false,
-                    loadId: 'LD-002',
-                    price: r'$3,250',
-                    progress: 0.10,
-                    showMidDot: false,
-                    pickup: '890 Warehouse Rd, Houston, TX',
-                    dropoff: '2300 Market St, Phoenix, AZ',
-                    eta: 'ETA: 5h 20m',
-                    driverInitial: 'D',
-                    avatarBg: Color(0xFFC59A45),
-                    driverName: 'David Kim',
-                  ),
+                  if (_activeDeliveries.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.only(bottom: 12),
+                      child: EmptyStateBox(
+                        icon: Icons.local_shipping_outlined,
+                        title: 'No active deliveries',
+                        subtitle:
+                            'Assigned and in-transit loads will appear here.',
+                      ),
+                    )
+                  else
+                    ..._activeDeliveries.map(
+                      (del) => _OwnerDeliveryCard(
+                        status: del.status,
+                        isInTransit: del.status == 'In Transit',
+                        loadId: del.loadId,
+                        price: del.price,
+                        progress: del.progress,
+                        showMidDot: del.status == 'In Transit',
+                        pickup: del.pickup,
+                        dropoff: del.dropoff,
+                        eta: del.eta,
+                        driverInitial: del.driverInitial,
+                        avatarBg: const Color(0xFFCAA052),
+                        driverName: del.driverName,
+                      ),
+                    ),
 
                   // AI Recommended Loads
                   Container(
@@ -636,25 +926,28 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
                           ],
                         ),
                         const SizedBox(height: 16),
-                        const _AiRecommendedRow(
-                          route: 'Chicago, IL \u2192 Nashville, TN',
-                          rate: r'$2.50/mi',
-                          price: r'$1,450',
-                          match: '94% match',
-                        ),
-                        const _AiRecommendedRow(
-                          route: 'Atlanta, GA \u2192 Miami, FL',
-                          rate: r'$2.80/mi',
-                          price: r'$1,680',
-                          match: '88% match',
-                        ),
-                        const _AiRecommendedRow(
-                          route: 'LA, CA \u2192 Salt Lake City, UT',
-                          rate: r'$2.55/mi',
-                          price: r'$2,890',
-                          match: '87% match',
-                          isLast: true,
-                        ),
+                        if (_aiRecommended.isEmpty)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            child: Text(
+                              'No recommended loads available yet.',
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: Colors.white.withValues(alpha: 0.7),
+                              ),
+                            ),
+                          )
+                        else
+                          ...List.generate(_aiRecommended.length, (idx) {
+                            final item = _aiRecommended[idx];
+                            return _AiRecommendedRow(
+                              route: item.route,
+                              rate: item.rate,
+                              price: item.price,
+                              match: item.match,
+                              isLast: idx == _aiRecommended.length - 1,
+                            );
+                          }),
                       ],
                     ),
                   ),
@@ -687,43 +980,14 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
                     ],
                   ),
                   const SizedBox(height: 16),
-                  ...const [
-                    (
-                      initials: 'MJ',
-                      name: 'Marcus Johnson',
-                      loc: 'Lubbock, TX',
-                      status: 'On Route',
-                      color: Color(0xFF10B981),
-                    ),
-                    (
-                      initials: 'DK',
-                      name: 'David Kim',
-                      loc: 'Houston, TX',
-                      status: 'On Route',
-                      color: Color(0xFF10B981),
-                    ),
-                    (
-                      initials: 'CR',
-                      name: 'Carlos Rivera',
-                      loc: 'Oklahoma City, OK',
-                      status: 'Available',
-                      color: Color(0xFF3B82F6),
-                    ),
-                    (
-                      initials: 'JW',
-                      name: 'James Wilson',
-                      loc: 'Dallas, TX',
-                      status: 'Resting',
-                      color: Color(0xFFF59E0B),
-                    ),
-                    (
-                      initials: 'AT',
-                      name: 'Alex Thompson',
-                      loc: 'Austin, TX',
-                      status: 'Offline',
-                      color: Color(0xFF9CA3AF),
-                    ),
-                  ].map(
+                  if (_driverStatus.isEmpty)
+                    const EmptyStateBox(
+                      icon: Icons.people_outline,
+                      title: 'No drivers added yet',
+                      subtitle: 'Add drivers to view live team status here.',
+                    )
+                  else
+                    ..._driverStatus.map(
                     (d) => Container(
                       margin: const EdgeInsets.only(bottom: 8),
                       padding: const EdgeInsets.all(12),
@@ -841,33 +1105,15 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
                     ),
                   ),
                   const SizedBox(height: 12),
-                  ...const [
-                    (
-                      icon: Icons.inventory_2_outlined,
-                      text: 'Load LD-001 status updated to In Transit',
-                      time: '5 min ago',
-                    ),
-                    (
-                      icon: Icons.attach_money,
-                      text: r'Payment of $950 received for Load LD-008',
-                      time: '1 hour ago',
-                    ),
-                    (
-                      icon: Icons.location_on_outlined,
-                      text: 'Marcus Johnson passed Lubbock, TX checkpoint',
-                      time: '2 hours ago',
-                    ),
-                    (
-                      icon: Icons.shield_outlined,
-                      text: 'Insurance renewal reminder sent',
-                      time: '5 hours ago',
-                    ),
-                    (
-                      icon: Icons.description_outlined,
-                      text: 'Load LD-002 assigned to David Kim',
-                      time: '5 hours ago',
-                    ),
-                  ].map(
+                  if (_recentActivity.isEmpty)
+                    const EmptyStateBox(
+                      icon: Icons.history,
+                      title: 'No recent activity',
+                      subtitle:
+                          'Fleet events and assignments will appear here.',
+                    )
+                  else
+                    ..._recentActivity.map(
                     (act) => Container(
                       padding: const EdgeInsets.symmetric(vertical: 12),
                       decoration: BoxDecoration(
@@ -932,18 +1178,14 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
                     ),
                   ),
                   const SizedBox(height: 12),
-                  ...const [
-                    (
-                      id: 'LD-006',
-                      route: 'Memphis, TN \u2192 St. Louis, MO',
-                      price: r'$850',
-                    ),
-                    (
-                      id: 'LD-007',
-                      route: 'San Antonio, TX \u2192 Oklahoma City, OK',
-                      price: r'$1200',
-                    ),
-                  ].map(
+                  if (_recentCompletions.isEmpty)
+                    const EmptyStateBox(
+                      icon: Icons.task_alt_outlined,
+                      title: 'No completed loads yet',
+                      subtitle: 'Delivered loads will show up here.',
+                    )
+                  else
+                    ..._recentCompletions.map(
                     (comp) => Container(
                       margin: const EdgeInsets.only(bottom: 8),
                       padding: const EdgeInsets.symmetric(
@@ -999,6 +1241,7 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
                     ),
                   ),
                 ],
+              ),
               ),
             ),
           ],
@@ -1479,29 +1722,33 @@ class _AiRecommendedRow extends StatelessWidget {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                route,
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: Colors.white,
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  route,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.white,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                rate,
-                style: TextStyle(
-                  fontSize: 12,
-                  color: isDark
-                      ? theme.textSecondary
-                      : const Color(0xFF94A3B8),
+                const SizedBox(height: 4),
+                Text(
+                  rate,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: isDark
+                        ? theme.textSecondary
+                        : const Color(0xFF94A3B8),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
+          const SizedBox(width: 8),
           Column(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [

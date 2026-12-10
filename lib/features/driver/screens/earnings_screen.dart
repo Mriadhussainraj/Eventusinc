@@ -1,68 +1,81 @@
 import 'package:flutter/material.dart';
+import '../../../core/services/portal_api.dart';
 import '../../../core/theme/theme_controller.dart';
+import '../../../core/widgets/empty_state_box.dart';
 
-class DriverEarningsScreen extends StatelessWidget {
+class DriverEarningsScreen extends StatefulWidget {
   const DriverEarningsScreen({super.key});
 
-  static const List<({String label, double value})> _weeklyData = [
-    (label: 'Week 1', value: 2800),
-    (label: 'Week 2', value: 3400),
-    (label: 'Week 3', value: 4100),
-    (label: 'Week 4', value: 2200),
-  ];
+  @override
+  State<DriverEarningsScreen> createState() => _DriverEarningsScreenState();
+}
 
-  static const List<({String id, String title, String date, String amount, String status})>
-      _recentPayouts = [
-    (
-      id: '1',
-      title: 'ACH Transfer',
-      date: '2026-02-14',
-      amount: r'$4,750',
-      status: 'Completed',
-    ),
-    (
-      id: '2',
-      title: 'ACH Transfer',
-      date: '2026-02-07',
-      amount: r'$3,800',
-      status: 'Completed',
-    ),
-    (
-      id: '3',
-      title: 'ACH Transfer',
-      date: '2026-01-31',
-      amount: r'$5,200',
-      status: 'Completed',
-    ),
-    (
-      id: '4',
-      title: 'ACH Transfer',
-      date: '2026-01-24',
-      amount: r'$4,100',
-      status: 'Completed',
-    ),
-    (
-      id: '5',
-      title: 'ACH Transfer',
-      date: '2026-02-21',
-      amount: r'$3,250',
-      status: 'Pending',
-    ),
-  ];
+class _DriverEarningsScreenState extends State<DriverEarningsScreen> {
+  bool _loading = true;
+  String _totalEarned = r'$0';
+  String _thisMonth = r'$0';
+  String _completedLoads = '0';
+  List<({String label, double value})> _weeklyData = [];
+  List<({String id, String title, String date, String amount, String status})>
+      _recentPayouts = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadEarnings();
+  }
+
+  Future<void> _loadEarnings() async {
+    try {
+      final res = await PortalApi.get('/driver/earnings');
+      if (!mounted) return;
+      final summary = res['summary'] is Map ? res['summary'] as Map : const {};
+      final chart = res['weeklyChart'] is Map ? res['weeklyChart'] as Map : const {};
+      final chartList = (chart['data'] as List?) ?? const [];
+      final payouts = (res['payouts'] as List?) ??
+          (res['recentPayouts'] as List?) ??
+          const [];
+
+      setState(() {
+        _totalEarned = (summary['totalEarned'] ?? r'$0').toString();
+        _thisMonth = (summary['thisMonth'] ?? r'$0').toString();
+        _completedLoads = (summary['completedLoads'] ?? '0').toString();
+        _weeklyData = chartList.whereType<Map>().map((w) => (
+              label: (w['label'] ?? '').toString(),
+              value: double.tryParse('${w['value'] ?? 0}') ?? 0.0,
+            )).toList();
+        _recentPayouts = payouts.whereType<Map>().map((p) => (
+              id: (p['_id'] ?? p['id'] ?? p['payoutCode'] ?? '').toString(),
+              title: (p['title'] ?? 'ACH Transfer').toString(),
+              date: (p['date'] ?? '').toString(),
+              amount: (p['amountFormatted'] ?? p['amount'] ?? r'$0').toString(),
+              status: (p['status'] ?? 'Pending').toString(),
+            )).toList();
+        _loading = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = context.appTheme;
     final isDark = context.isDarkTheme;
 
-    const maxChartValue = 6000.0;
+    double maxChartValue = 6000.0;
+    for (final w in _weeklyData) {
+      if (w.value > maxChartValue) maxChartValue = w.value;
+    }
     const chartHeight = 150.0;
 
     return Container(
       color: theme.background,
-      child: ListView(
-        padding: const EdgeInsets.only(bottom: 100),
-        children: [
+      child: RefreshIndicator(
+        onRefresh: _loadEarnings,
+        child: ListView(
+          padding: const EdgeInsets.only(bottom: 100),
+          children: [
           // Summary Cards Grid
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 20),
@@ -75,7 +88,7 @@ class DriverEarningsScreen extends StatelessWidget {
                     bg: isDark
                         ? const Color(0xFFD9912B).withValues(alpha: 0.15)
                         : const Color(0xFFFFFBEB),
-                    value: r'$24,350',
+                    value: _totalEarned,
                     title: 'Total Earned',
                   ),
                 ),
@@ -87,7 +100,7 @@ class DriverEarningsScreen extends StatelessWidget {
                     bg: isDark
                         ? const Color(0xFF10B981).withValues(alpha: 0.15)
                         : const Color(0xFFF0FDF4),
-                    value: r'$4,150',
+                    value: _thisMonth,
                     title: 'This Month',
                   ),
                 ),
@@ -99,7 +112,7 @@ class DriverEarningsScreen extends StatelessWidget {
                     bg: isDark
                         ? const Color(0xFF3B82F6).withValues(alpha: 0.15)
                         : const Color(0xFFEFF6FF),
-                    value: '47',
+                    value: _completedLoads,
                     title: 'Completed',
                   ),
                 ),
@@ -135,9 +148,25 @@ class DriverEarningsScreen extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 20),
-                SizedBox(
-                  height: 180,
-                  child: Row(
+                if (_loading)
+                  const SizedBox(
+                    height: 180,
+                    child: Center(child: CircularProgressIndicator()),
+                  )
+                else if (_weeklyData.isEmpty)
+                  const SizedBox(
+                    height: 180,
+                    child: EmptyStateBox(
+                      icon: Icons.bar_chart_outlined,
+                      title: 'No earnings data yet',
+                      subtitle: 'Weekly chart will appear once loads are completed',
+                      padding: EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+                    ),
+                  )
+                else
+                  SizedBox(
+                    height: 180,
+                    child: Row(
                     children: [
                       Padding(
                         padding: const EdgeInsets.only(right: 15, bottom: 25),
@@ -249,7 +278,20 @@ class DriverEarningsScreen extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 12),
-                ..._recentPayouts.map((payout) {
+                if (_loading)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 24),
+                    child: Center(child: CircularProgressIndicator()),
+                  )
+                else if (_recentPayouts.isEmpty)
+                  const EmptyStateBox(
+                    icon: Icons.payments_outlined,
+                    title: 'No payouts yet',
+                    subtitle: 'Completed delivery payouts will appear here',
+                    padding: EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+                  )
+                else
+                  ..._recentPayouts.map((payout) {
                   final isCompleted = payout.status == 'Completed';
                   final statusColor =
                       isCompleted ? theme.success : theme.warning;
@@ -340,6 +382,7 @@ class DriverEarningsScreen extends StatelessWidget {
             ),
           ),
         ],
+        ),
       ),
     );
   }

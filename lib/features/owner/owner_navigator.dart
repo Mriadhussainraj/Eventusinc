@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../core/auth/auth_controller.dart';
+import '../../../core/services/portal_api.dart';
 import '../../../core/theme/theme_controller.dart';
 import 'models/owner_mock_data.dart';
 import 'screens/owner_chat_screen.dart';
@@ -26,16 +27,32 @@ class OwnerNavigator extends StatefulWidget {
 class _OwnerNavigatorState extends State<OwnerNavigator> {
   String _currentScreen = 'OwnerDashboard';
   String _previousScreen = 'OwnerDashboard';
-  String _selectedLoadId = 'LD-005';
-  OwnerDriverModel _selectedDriver = ownerMockDrivers.first;
-  OwnerConversationItem _selectedChatParticipant = const OwnerConversationItem(
-    id: '1',
-    name: 'Marcus Johnson',
-    initials: 'MJ',
-    lastMessage: 'Just passed Lubbock, ETA 2 hours to Denver',
-    time: '10 min ago',
-    unreadCount: 2,
-  );
+  String? _selectedLoadId;
+  OwnerDriverModel? _selectedDriver;
+  OwnerConversationItem? _selectedChatParticipant;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncBadgeCounts();
+  }
+
+  Future<void> _syncBadgeCounts() async {
+    try {
+      final res = await PortalApi.get('/owner/dashboard');
+      final header = res['header'];
+      if (header is Map) {
+        if (header['unreadMessagesCount'] != null) {
+          PortalApi.ownerUnreadMessages.value =
+              int.tryParse('${header['unreadMessagesCount']}') ?? 0;
+        }
+        if (header['unreadNotificationsCount'] != null) {
+          PortalApi.ownerUnreadNotifications.value =
+              int.tryParse('${header['unreadNotificationsCount']}') ?? 0;
+        }
+      }
+    } catch (_) {}
+  }
 
   static const List<({String id, String label, IconData icon, String screen})>
       _menuItems = [
@@ -156,8 +173,14 @@ class _OwnerNavigatorState extends State<OwnerNavigator> {
           onOpenLoadDetails: _openLoadDetails,
         );
       case 'OwnerLoadDetails':
+        if (_selectedLoadId == null) {
+          return OwnerLoadBoardScreen(
+            onNavigate: _navigateTo,
+            onOpenLoadDetails: _openLoadDetails,
+          );
+        }
         return OwnerLoadDetailsScreen(
-          loadId: _selectedLoadId,
+          loadId: _selectedLoadId!,
           onNavigate: _navigateTo,
           onBack: _goBackFromSubScreen,
         );
@@ -167,10 +190,17 @@ class _OwnerNavigatorState extends State<OwnerNavigator> {
           onOpenDriverDetails: _openDriverDetails,
         );
       case 'OwnerDriverDetails':
+        if (_selectedDriver == null) {
+          return OwnerDriversScreen(
+            onNavigate: _navigateTo,
+            onOpenDriverDetails: _openDriverDetails,
+          );
+        }
         return OwnerDriverDetailsScreen(
-          driver: _selectedDriver,
+          driver: _selectedDriver!,
           onNavigate: _navigateTo,
           onBack: _goBackFromSubScreen,
+          onOpenChat: _openChat,
         );
       case 'OwnerEarnings':
         return OwnerEarningsScreen(onNavigate: _navigateTo);
@@ -182,8 +212,14 @@ class _OwnerNavigatorState extends State<OwnerNavigator> {
           onOpenChat: _openChat,
         );
       case 'OwnerChat':
+        if (_selectedChatParticipant == null) {
+          return OwnerMessagesScreen(
+            onNavigate: _navigateTo,
+            onOpenChat: _openChat,
+          );
+        }
         return OwnerChatScreen(
-          participant: _selectedChatParticipant,
+          participant: _selectedChatParticipant!,
           onBack: _goBackFromSubScreen,
         );
       case 'OwnerNotifications':

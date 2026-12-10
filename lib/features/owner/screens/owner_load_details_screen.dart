@@ -1,20 +1,111 @@
 import 'package:flutter/material.dart';
+import '../../../core/services/auth_api.dart';
+import '../../../core/services/portal_api.dart';
 import '../../../core/theme/theme_controller.dart';
+import '../../../core/widgets/empty_state_box.dart';
 import '../../../core/widgets/global_header.dart';
 
-class OwnerLoadDetailsScreen extends StatelessWidget {
+class OwnerLoadDetailsScreen extends StatefulWidget {
   const OwnerLoadDetailsScreen({
     super.key,
     required this.onNavigate,
     required this.onBack,
-    this.loadId = 'LD-005',
+    this.loadId = '',
   });
 
   final ValueChanged<String> onNavigate;
   final VoidCallback onBack;
   final String loadId;
 
+  @override
+  State<OwnerLoadDetailsScreen> createState() => _OwnerLoadDetailsScreenState();
+}
+
+class _OwnerLoadDetailsScreenState extends State<OwnerLoadDetailsScreen> {
+  bool _loading = true;
+  bool _assigning = false;
+  String? _errorMessage;
+  Map<String, dynamic>? _load;
+  List<Map<String, dynamic>> _availableDrivers = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadDetails();
+  }
+
+  Future<void> _loadDetails() async {
+    final id = widget.loadId.trim();
+    if (id.isEmpty) {
+      setState(() {
+        _loading = false;
+        _errorMessage = 'No load selected.';
+      });
+      return;
+    }
+    try {
+      final res = await PortalApi.get('/owner/loads/$id');
+      if (!mounted) return;
+      final loadRaw = res['load'];
+      final driversRaw = (res['availableDrivers'] as List?) ?? const [];
+      setState(() {
+        _load = loadRaw is Map ? Map<String, dynamic>.from(loadRaw) : null;
+        _availableDrivers = driversRaw
+            .whereType<Map>()
+            .map((d) => Map<String, dynamic>.from(d))
+            .toList();
+        _loading = false;
+        _errorMessage = _load == null ? 'Load not found.' : null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _errorMessage =
+            e is ApiException ? e.message : 'Unable to load details.';
+      });
+    }
+  }
+
+  Future<void> _assignDriver(String driverId, BuildContext modalCtx) async {
+    if (_assigning) return;
+    setState(() => _assigning = true);
+    final loadCode = (_load?['loadId'] ?? widget.loadId).toString();
+    try {
+      final res = await PortalApi.post(
+        '/owner/loads/$loadCode/assign',
+        {'driverId': driverId},
+      );
+      if (modalCtx.mounted) Navigator.of(modalCtx).pop();
+      if (!mounted) return;
+      setState(() => _assigning = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text((res['message'] ?? 'Driver assigned').toString()),
+        ),
+      );
+      await _loadDetails();
+    } catch (e) {
+      if (modalCtx.mounted) Navigator.of(modalCtx).pop();
+      if (!mounted) return;
+      setState(() => _assigning = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            e is ApiException ? e.message : 'Failed to assign driver',
+          ),
+        ),
+      );
+    }
+  }
+
+  String _initials(String name) {
+    final parts = name.trim().split(RegExp(r'\s+')).where((e) => e.isNotEmpty);
+    return parts.take(2).map((e) => e[0].toUpperCase()).join();
+  }
+
   void _openAssignModal(BuildContext context) {
+    final displayLoadId = (_load?['loadId'] ?? widget.loadId).toString();
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: Colors.transparent,
@@ -42,86 +133,113 @@ class OwnerLoadDetailsScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Select a driver for load LD-005',
+                  'Select a driver for load $displayLoadId',
                   style: TextStyle(
                     fontSize: 14,
                     color: theme.textSecondary,
                   ),
                 ),
                 const SizedBox(height: 24),
-                GestureDetector(
-                  onTap: () => Navigator.of(ctx).pop(),
-                  child: Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: theme.background,
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 44,
-                          height: 44,
-                          decoration: const BoxDecoration(
-                            color: Color(0xFFCAA052),
-                            shape: BoxShape.circle,
-                          ),
-                          alignment: Alignment.center,
-                          child: Text(
-                            'CR',
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w700,
-                              color: theme.card,
+                if (_availableDrivers.isEmpty)
+                  const EmptyStateBox(
+                    icon: Icons.people_outline,
+                    title: 'No available drivers',
+                    subtitle: 'Add an active driver before assigning.',
+                  )
+                else
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 280),
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: _availableDrivers.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 10),
+                      itemBuilder: (_, idx) {
+                        final drv = _availableDrivers[idx];
+                        final name = (drv['name'] ?? 'Driver').toString();
+                        final subtitle = (drv['subtitle'] ??
+                                '${drv['location'] ?? ''} | ${drv['truckId'] ?? ''}')
+                            .toString();
+                        final rating = '${drv['rating'] ?? 0}';
+                        final driverId =
+                            (drv['id'] ?? drv['_id'] ?? drv['driverCode'] ?? '')
+                                .toString();
+                        return GestureDetector(
+                          onTap: () => _assignDriver(driverId, ctx),
+                          child: Container(
+                            padding: const EdgeInsets.all(16),
+                            decoration: BoxDecoration(
+                              color: theme.background,
+                              borderRadius: BorderRadius.circular(16),
                             ),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Carlos Rivera',
-                                style: TextStyle(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w700,
-                                  color: theme.text,
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 44,
+                                  height: 44,
+                                  decoration: const BoxDecoration(
+                                    color: Color(0xFFCAA052),
+                                    shape: BoxShape.circle,
+                                  ),
+                                  alignment: Alignment.center,
+                                  child: Text(
+                                    _initials(name),
+                                    style: TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w700,
+                                      color: theme.card,
+                                    ),
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                'Oklahoma City, OK | TRK-1003',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: theme.textSecondary,
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        name,
+                                        style: TextStyle(
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.w700,
+                                          color: theme.text,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        subtitle,
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          color: theme.textSecondary,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
-                              ),
-                            ],
+                                Row(
+                                  children: [
+                                    const Icon(
+                                      Icons.star,
+                                      size: 14,
+                                      color: Color(0xFFCAA052),
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      rating,
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600,
+                                        color: theme.textSecondary,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
-                        Row(
-                          children: [
-                            const Icon(
-                              Icons.star,
-                              size: 14,
-                              color: Color(0xFFCAA052),
-                            ),
-                            const SizedBox(width: 4),
-                            Text(
-                              '4.8',
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                                color: theme.textSecondary,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
+                        );
+                      },
                     ),
                   ),
-                ),
                 const SizedBox(height: 16),
                 SizedBox(
                   width: double.infinity,
@@ -145,10 +263,55 @@ class OwnerLoadDetailsScreen extends StatelessWidget {
     );
   }
 
+  ({Color bg, Color text}) _badgeStyle(String status) {
+    switch (status) {
+      case 'In Transit':
+        return (bg: const Color(0xFFD1FAE5), text: const Color(0xFF059669));
+      case 'Assigned':
+        return (bg: const Color(0xFFDBEAFE), text: const Color(0xFF2563EB));
+      case 'Delivered':
+        return (bg: const Color(0xFFF1F5F9), text: const Color(0xFF64748B));
+      case 'Pending':
+        return (bg: const Color(0xFFFEF3C7), text: const Color(0xFFD97706));
+      default:
+        return (bg: const Color(0xFFE0F2FE), text: const Color(0xFF0284C7));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = context.appTheme;
     final isDark = context.isDarkTheme;
+
+    final load = _load;
+    final summary = load?['summary'] is Map
+        ? Map<String, dynamic>.from(load!['summary'] as Map)
+        : const <String, dynamic>{};
+    final pickup = load?['pickup'] is Map
+        ? Map<String, dynamic>.from(load!['pickup'] as Map)
+        : const <String, dynamic>{};
+    final dropoff = load?['dropoff'] is Map
+        ? Map<String, dynamic>.from(load!['dropoff'] as Map)
+        : const <String, dynamic>{};
+    final details = load?['loadDetails'] is Map
+        ? Map<String, dynamic>.from(load!['loadDetails'] as Map)
+        : const <String, dynamic>{};
+    final broker = load?['brokerInformation'] is Map
+        ? Map<String, dynamic>.from(load!['brokerInformation'] as Map)
+        : const <String, dynamic>{};
+
+    final displayLoadId = (load?['loadId'] ?? widget.loadId).toString();
+    final status = (load?['status'] ?? '').toString();
+    final canAssign = load?['canAssign'] == true;
+    final badge = _badgeStyle(status);
+
+    final rawWeight = (summary['weight'] ?? details['weight'] ?? '-').toString();
+    final weightParts = rawWeight.split(' ');
+    final weightNumber = weightParts.isNotEmpty ? weightParts.first : '-';
+    final weightUnit =
+        weightParts.length > 1 ? weightParts.sublist(1).join(' ') : 'Lbs';
+    final ratePerMile = (summary['ratePerMile'] ?? r'$0').toString();
+    final total = (summary['total'] ?? r'$0').toString();
 
     return Scaffold(
       backgroundColor: theme.background,
@@ -159,325 +322,387 @@ class OwnerLoadDetailsScreen extends StatelessWidget {
             GlobalHeader(
               showGreeting: false,
               showBackButton: true,
-              onBackPress: onBack,
-              onNavigate: onNavigate,
+              onBackPress: widget.onBack,
+              onNavigate: widget.onNavigate,
             ),
             Expanded(
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
-                children: [
-                  // Top Dark Card
-                  Container(
-                    padding: const EdgeInsets.all(20),
-                    margin: const EdgeInsets.only(bottom: 16),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF111D2D),
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    child: Column(
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              child: _loading
+                  ? Center(
+                      child: CircularProgressIndicator(color: theme.primary),
+                    )
+                  : load == null
+                      ? ListView(
+                          padding: const EdgeInsets.all(20),
                           children: [
-                            Row(
-                              children: [
-                                const Text(
-                                  'LD-005',
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 13,
-                                  ),
-                                ),
-                                const SizedBox(width: 12),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 12,
-                                    vertical: 4,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFFE0F2FE),
-                                    borderRadius: BorderRadius.circular(100),
-                                  ),
-                                  child: const Text(
-                                    'Available',
-                                    style: TextStyle(
-                                      color: Color(0xFF0284C7),
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                ),
-                              ],
+                            EmptyStateBox(
+                              icon: Icons.inventory_2_outlined,
+                              title: 'Load not found',
+                              subtitle: _errorMessage ??
+                                  'Select a load from the Load Board.',
                             ),
-                            GestureDetector(
-                              onTap: () => _openAssignModal(context),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 8,
-                                ),
+                          ],
+                        )
+                      : RefreshIndicator(
+                          color: theme.primary,
+                          onRefresh: _loadDetails,
+                          child: ListView(
+                            padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
+                            children: [
+                              // Top Dark Card
+                              Container(
+                                padding: const EdgeInsets.all(20),
+                                margin: const EdgeInsets.only(bottom: 16),
                                 decoration: BoxDecoration(
-                                  color: theme.primary,
-                                  borderRadius: BorderRadius.circular(100),
+                                  color: const Color(0xFF111D2D),
+                                  borderRadius: BorderRadius.circular(16),
                                 ),
-                                child: Row(
+                                child: Column(
                                   children: [
-                                    Icon(
-                                      Icons.person_add_outlined,
-                                      size: 14,
-                                      color: theme.white,
+                                    Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.spaceBetween,
+                                      children: [
+                                        Row(
+                                          children: [
+                                            Text(
+                                              displayLoadId,
+                                              style: const TextStyle(
+                                                color: Colors.white,
+                                                fontSize: 13,
+                                              ),
+                                            ),
+                                            const SizedBox(width: 12),
+                                            Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                horizontal: 12,
+                                                vertical: 4,
+                                              ),
+                                              decoration: BoxDecoration(
+                                                color: badge.bg,
+                                                borderRadius:
+                                                    BorderRadius.circular(100),
+                                              ),
+                                              child: Text(
+                                                status,
+                                                style: TextStyle(
+                                                  color: badge.text,
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.bold,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                        if (canAssign)
+                                          GestureDetector(
+                                            onTap: () =>
+                                                _openAssignModal(context),
+                                            child: Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                horizontal: 12,
+                                                vertical: 8,
+                                              ),
+                                              decoration: BoxDecoration(
+                                                color: theme.primary,
+                                                borderRadius:
+                                                    BorderRadius.circular(100),
+                                              ),
+                                              child: Row(
+                                                children: [
+                                                  Icon(
+                                                    Icons.person_add_outlined,
+                                                    size: 14,
+                                                    color: theme.white,
+                                                  ),
+                                                  const SizedBox(width: 6),
+                                                  Text(
+                                                    'Assign Driver',
+                                                    style: TextStyle(
+                                                      fontSize: 12,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                      color: theme.white,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                      ],
                                     ),
-                                    const SizedBox(width: 6),
-                                    Text(
-                                      'Assign Driver',
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w700,
-                                        color: theme.white,
-                                      ),
+                                    const SizedBox(height: 24),
+                                    Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.spaceBetween,
+                                      children: [
+                                        Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            const Text(
+                                              'Weight',
+                                              style: TextStyle(
+                                                color: Color(0xFF94A3B8),
+                                                fontSize: 11,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 8),
+                                            Text(
+                                              weightNumber,
+                                              style: const TextStyle(
+                                                color: Colors.white,
+                                                fontSize: 20,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 4),
+                                            Text(
+                                              weightUnit,
+                                              style: const TextStyle(
+                                                color: Color(0xFF94A3B8),
+                                                fontSize: 11,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                        Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            const Text(
+                                              'Rate/Mile',
+                                              style: TextStyle(
+                                                color: Color(0xFF94A3B8),
+                                                fontSize: 11,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 8),
+                                            Text(
+                                              ratePerMile,
+                                              style: TextStyle(
+                                                color: theme.primary,
+                                                fontSize: 20,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                        Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            const Text(
+                                              'Total',
+                                              style: TextStyle(
+                                                color: Color(0xFF94A3B8),
+                                                fontSize: 11,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 8),
+                                            Text(
+                                              total,
+                                              style: TextStyle(
+                                                color: theme.primary,
+                                                fontSize: 20,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
                                     ),
                                   ],
                                 ),
                               ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 24),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: const [
-                                Text(
-                                  'Weight',
-                                  style: TextStyle(
-                                    color: Color(0xFF94A3B8),
-                                    fontSize: 11,
-                                  ),
-                                ),
-                                SizedBox(height: 8),
-                                Text(
-                                  '40,000',
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 20,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                                SizedBox(height: 4),
-                                Text(
-                                  'Lbs',
-                                  style: TextStyle(
-                                    color: Color(0xFF94A3B8),
-                                    fontSize: 11,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Text(
-                                  'Rate/Mile',
-                                  style: TextStyle(
-                                    color: Color(0xFF94A3B8),
-                                    fontSize: 11,
-                                  ),
-                                ),
-                                const SizedBox(height: 8),
-                                Text(
-                                  r'$2.52',
-                                  style: TextStyle(
-                                    color: theme.primary,
-                                    fontSize: 20,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Text(
-                                  'Total',
-                                  style: TextStyle(
-                                    color: Color(0xFF94A3B8),
-                                    fontSize: 11,
-                                  ),
-                                ),
-                                const SizedBox(height: 8),
-                                Text(
-                                  r'$1,680',
-                                  style: TextStyle(
-                                    color: theme.primary,
-                                    fontSize: 20,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
 
-                  // Pickup Route Card
-                  _RouteStopCard(
-                    iconColor: const Color(0xFF3B82F6),
-                    iconBg: isDark
-                        ? const Color(0xFF1E3A8A)
-                        : const Color(0xFFEFF6FF),
-                    label: 'Pickup',
-                    address: '678 Terminal Rd',
-                    city: 'Atlanta, GA',
-                    time: '2026-02-21, 04:00 AM',
-                  ),
-
-                  // Delivery Route Card
-                  _RouteStopCard(
-                    iconColor: const Color(0xFFEF4444),
-                    iconBg: isDark
-                        ? const Color(0xFF7F1D1D)
-                        : const Color(0xFFFEF2F2),
-                    label: 'Delivery Location',
-                    address: '1500 Dock St',
-                    city: 'Miami, FL',
-                    time: '2026-02-21, 02:30 PM',
-                  ),
-
-                  // Load Details List
-                  Container(
-                    padding: const EdgeInsets.all(16),
-                    margin: const EdgeInsets.only(bottom: 16),
-                    decoration: BoxDecoration(
-                      color: theme.card,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: theme.border),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Load Details',
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
-                            color: theme.text,
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                        const _DetailLine(label: 'Equipment', value: 'Flatbed'),
-                        const _DetailLine(
-                          label: 'Commodity',
-                          value: 'Construction Materials',
-                        ),
-                        const _DetailLine(
-                            label: 'Distance', value: '667 miles'),
-                        const _DetailLine(
-                            label: 'Weight', value: '40,000 lbs'),
-                        const _DetailLine(
-                          label: 'Est. Time',
-                          value: '10h 15m',
-                          isLast: true,
-                        ),
-                      ],
-                    ),
-                  ),
-
-                  // Broker Information
-                  Container(
-                    padding: const EdgeInsets.all(16),
-                    margin: const EdgeInsets.only(bottom: 16),
-                    decoration: BoxDecoration(
-                      color: theme.card,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: theme.border),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Broker Information',
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
-                            color: theme.text,
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                        const _DetailLine(label: 'Name', value: 'Sarah Jenkins'),
-                        const _DetailLine(
-                          label: 'Company',
-                          value: 'Southern Freight LLC',
-                        ),
-                        _DetailLine(
-                          label: 'Phone',
-                          value: '(555) 987-6543',
-                          valueColor: theme.primary,
-                        ),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              'Rating',
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: theme.textSecondary,
+                              // Pickup Route Card
+                              _RouteStopCard(
+                                iconColor: const Color(0xFF3B82F6),
+                                iconBg: isDark
+                                    ? const Color(0xFF1E3A8A)
+                                    : const Color(0xFFEFF6FF),
+                                label: 'Pickup',
+                                address:
+                                    (pickup['address'] ?? '-').toString(),
+                                city: (pickup['city'] ?? load['origin'] ?? '-')
+                                    .toString(),
+                                time: (pickup['time'] ?? '-').toString(),
                               ),
-                            ),
-                            Row(
-                              children: [
-                                const Icon(
-                                  Icons.star,
-                                  size: 14,
-                                  color: Color(0xFFCAA052),
+
+                              // Delivery Route Card
+                              _RouteStopCard(
+                                iconColor: const Color(0xFFEF4444),
+                                iconBg: isDark
+                                    ? const Color(0xFF7F1D1D)
+                                    : const Color(0xFFFEF2F2),
+                                label: 'Delivery Location',
+                                address:
+                                    (dropoff['address'] ?? '-').toString(),
+                                city: (dropoff['city'] ??
+                                        load['destination'] ??
+                                        '-')
+                                    .toString(),
+                                time: (dropoff['time'] ?? '-').toString(),
+                              ),
+
+                              // Load Details List
+                              Container(
+                                padding: const EdgeInsets.all(16),
+                                margin: const EdgeInsets.only(bottom: 16),
+                                decoration: BoxDecoration(
+                                  color: theme.card,
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(color: theme.border),
                                 ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  '4.9',
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
-                                    color: theme.text,
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Load Details',
+                                      style: TextStyle(
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w700,
+                                        color: theme.text,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 16),
+                                    _DetailLine(
+                                      label: 'Equipment',
+                                      value: (details['equipment'] ?? '-')
+                                          .toString(),
+                                    ),
+                                    _DetailLine(
+                                      label: 'Commodity',
+                                      value: (details['commodity'] ?? '-')
+                                          .toString(),
+                                    ),
+                                    _DetailLine(
+                                      label: 'Distance',
+                                      value: (details['distance'] ?? '-')
+                                          .toString(),
+                                    ),
+                                    _DetailLine(
+                                      label: 'Weight',
+                                      value:
+                                          (details['weight'] ?? '-').toString(),
+                                    ),
+                                    _DetailLine(
+                                      label: 'Est. Time',
+                                      value: (details['estTime'] ?? '-')
+                                          .toString(),
+                                      isLast: true,
+                                    ),
+                                  ],
+                                ),
+                              ),
+
+                              // Broker Information
+                              if (broker.isNotEmpty)
+                                Container(
+                                  padding: const EdgeInsets.all(16),
+                                  margin: const EdgeInsets.only(bottom: 16),
+                                  decoration: BoxDecoration(
+                                    color: theme.card,
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(color: theme.border),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'Broker Information',
+                                        style: TextStyle(
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.w700,
+                                          color: theme.text,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 16),
+                                      _DetailLine(
+                                        label: 'Name',
+                                        value:
+                                            (broker['name'] ?? '-').toString(),
+                                      ),
+                                      _DetailLine(
+                                        label: 'Company',
+                                        value: (broker['company'] ?? '-')
+                                            .toString(),
+                                      ),
+                                      _DetailLine(
+                                        label: 'Phone',
+                                        value: (broker['phone'] ?? '-')
+                                            .toString(),
+                                        valueColor: theme.primary,
+                                      ),
+                                      Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.spaceBetween,
+                                        children: [
+                                          Text(
+                                            'Rating',
+                                            style: TextStyle(
+                                              fontSize: 13,
+                                              color: theme.textSecondary,
+                                            ),
+                                          ),
+                                          Row(
+                                            children: [
+                                              const Icon(
+                                                Icons.star,
+                                                size: 14,
+                                                color: Color(0xFFCAA052),
+                                              ),
+                                              const SizedBox(width: 4),
+                                              Text(
+                                                '${broker['rating'] ?? '-'}',
+                                                style: TextStyle(
+                                                  fontSize: 13,
+                                                  fontWeight: FontWeight.w600,
+                                                  color: theme.text,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                ),
+
+                              if (canAssign) ...[
+                                const SizedBox(height: 8),
+                                SizedBox(
+                                  width: double.infinity,
+                                  child: ElevatedButton(
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: theme.primary,
+                                      foregroundColor: theme.white,
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 14,
+                                      ),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius:
+                                            BorderRadius.circular(100),
+                                      ),
+                                      elevation: 0,
+                                    ),
+                                    onPressed: () => _openAssignModal(context),
+                                    child: const Text(
+                                      'Assign Driver',
+                                      style: TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ],
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
-                      ],
-                    ),
-                  ),
-
-                  const SizedBox(height: 8),
-
-                  // Bottom Assign Button
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: theme.primary,
-                        foregroundColor: theme.white,
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(100),
-                        ),
-                        elevation: 0,
-                      ),
-                      onPressed: () => _openAssignModal(context),
-                      child: const Text(
-                        'Assign Driver',
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
             ),
           ],
         ),

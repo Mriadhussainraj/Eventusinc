@@ -90,33 +90,16 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   void _showOfflineDialog(String message) {
-    final role = context.auth.userRole ?? UserRole.driver;
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Server Unavailable'),
-        content: Text(
-          '$message\n\nWould you like to preview the $role app offline?',
-        ),
+        content: Text(message),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () async {
-              Navigator.of(ctx).pop();
-              final email = _emailController.text.trim();
-              final mockUser = <String, dynamic>{
-                '_id': 'demo-user-1',
-                'name': 'Numan Zafar',
-                'email': email.isNotEmpty ? email : 'numan@eventus.com',
-                'role': role,
-              };
-              await context.auth.login(mockUser, 'offline-preview-token');
-            },
             child: const Text(
-              'Continue Offline',
+              'OK',
               style: TextStyle(color: Color(0xFFD4A441)),
             ),
           ),

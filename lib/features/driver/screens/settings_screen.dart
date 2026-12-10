@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../core/auth/auth_controller.dart';
+import '../../../core/services/portal_api.dart';
 import '../../../core/theme/theme_controller.dart';
 
 class DriverSettingsScreen extends StatefulWidget {
@@ -14,6 +15,36 @@ class _DriverSettingsScreenState extends State<DriverSettingsScreen> {
   bool _payments = true;
   bool _messages = true;
   bool _pushNotifications = true;
+  String _lastChangedLabel = 'Not changed yet';
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSettings();
+  }
+
+  Future<void> _loadSettings() async {
+    try {
+      final res = await PortalApi.get('/driver/settings');
+      if (!mounted) return;
+      final s = res['settings'] is Map ? res['settings'] as Map : res;
+      final notifs = s['notifications'] is Map ? s['notifications'] as Map : const {};
+      final sec = s['security'] is Map ? s['security'] as Map : const {};
+      setState(() {
+        _loadUpdates = notifs['loadUpdates'] ?? _loadUpdates;
+        _payments = notifs['payments'] ?? _payments;
+        _messages = notifs['messages'] ?? _messages;
+        _pushNotifications = notifs['pushNotifications'] ?? _pushNotifications;
+        _lastChangedLabel = sec['lastChangedLabel']?.toString() ?? 'Not changed yet';
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _saveSettingsPatch(Map<String, dynamic> patch) async {
+    try {
+      await PortalApi.patch('/driver/settings', patch);
+    } catch (_) {}
+  }
 
   void _openChangePasswordSheet() {
     final currentController = TextEditingController();
@@ -132,7 +163,37 @@ class _DriverSettingsScreenState extends State<DriverSettingsScreen> {
                                   ),
                                   elevation: 0,
                                 ),
-                                onPressed: () => Navigator.of(ctx).pop(),
+                                onPressed: () async {
+                                  final curr = currentController.text.trim();
+                                  final next = newController.text.trim();
+                                  if (curr.isEmpty || next.length < 6) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content: Text(
+                                          'Enter current password and a new password (min 6 chars).',
+                                        ),
+                                      ),
+                                    );
+                                    return;
+                                  }
+                                  try {
+                                    await PortalApi.post('/auth/change-password', {
+                                      'currentPassword': curr,
+                                      'newPassword': next,
+                                    });
+                                    if (!ctx.mounted || !mounted) return;
+                                    Navigator.of(ctx).pop();
+                                    setState(() => _lastChangedLabel = 'Last changed today');
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(content: Text('Password updated')),
+                                    );
+                                  } catch (e) {
+                                    if (!mounted) return;
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(content: Text(e.toString())),
+                                    );
+                                  }
+                                },
                                 icon: const Icon(Icons.save_outlined, size: 20),
                                 label: const Text(
                                   'Update',
@@ -183,9 +244,12 @@ class _DriverSettingsScreenState extends State<DriverSettingsScreen> {
               label: 'Dark Mode',
               subLabel: 'Switch theme',
               value: isDark,
-              onChanged: (val) => themeController.setTheme(
-                val ? AppThemeMode.dark : AppThemeMode.light,
-              ),
+              onChanged: (val) {
+                themeController.setTheme(
+                  val ? AppThemeMode.dark : AppThemeMode.light,
+                );
+                _saveSettingsPatch({'themePreference': val ? 'dark' : 'light'});
+              },
             ),
           ),
           const SizedBox(height: 15),
@@ -204,7 +268,10 @@ class _DriverSettingsScreenState extends State<DriverSettingsScreen> {
                   label: 'Load Updates',
                   subLabel: 'New assignments & status changes',
                   value: _loadUpdates,
-                  onChanged: (v) => setState(() => _loadUpdates = v),
+                  onChanged: (v) {
+                    setState(() => _loadUpdates = v);
+                    _saveSettingsPatch({'loadUpdates': v});
+                  },
                 ),
                 Container(height: 1, color: theme.border),
                 _SettingToggleRow(
@@ -213,7 +280,10 @@ class _DriverSettingsScreenState extends State<DriverSettingsScreen> {
                   label: 'Payments',
                   subLabel: 'Payout confirmations',
                   value: _payments,
-                  onChanged: (v) => setState(() => _payments = v),
+                  onChanged: (v) {
+                    setState(() => _payments = v);
+                    _saveSettingsPatch({'payments': v});
+                  },
                 ),
                 Container(height: 1, color: theme.border),
                 _SettingToggleRow(
@@ -222,7 +292,10 @@ class _DriverSettingsScreenState extends State<DriverSettingsScreen> {
                   label: 'Messages',
                   subLabel: 'New message alerts',
                   value: _messages,
-                  onChanged: (v) => setState(() => _messages = v),
+                  onChanged: (v) {
+                    setState(() => _messages = v);
+                    _saveSettingsPatch({'messages': v});
+                  },
                 ),
                 Container(height: 1, color: theme.border),
                 _SettingToggleRow(
@@ -231,7 +304,10 @@ class _DriverSettingsScreenState extends State<DriverSettingsScreen> {
                   label: 'Push Notifications',
                   subLabel: 'Enable on this device',
                   value: _pushNotifications,
-                  onChanged: (v) => setState(() => _pushNotifications = v),
+                  onChanged: (v) {
+                    setState(() => _pushNotifications = v);
+                    _saveSettingsPatch({'pushNotifications': v});
+                  },
                 ),
               ],
             ),
@@ -281,7 +357,7 @@ class _DriverSettingsScreenState extends State<DriverSettingsScreen> {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            'Last changed 30 days ago',
+                            _lastChangedLabel,
                             style: TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w500,

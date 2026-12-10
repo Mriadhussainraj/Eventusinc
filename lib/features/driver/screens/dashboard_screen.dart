@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import '../../../core/constants/app_colors.dart';
+import '../../../core/services/portal_api.dart';
 import '../../../core/theme/theme_controller.dart';
+import '../../../core/widgets/empty_state_box.dart';
+import 'load_detail_screen.dart';
 
 class _DriverDelivery {
   const _DriverDelivery({
@@ -22,7 +25,7 @@ class _DriverDelivery {
   final double progress;
 }
 
-class DriverDashboardScreen extends StatelessWidget {
+class DriverDashboardScreen extends StatefulWidget {
   const DriverDashboardScreen({
     super.key,
     required this.onGoToMyLoads,
@@ -36,26 +39,53 @@ class DriverDashboardScreen extends StatelessWidget {
   final VoidCallback onOpenCompliance;
   final VoidCallback onOpenSupport;
 
-  static const List<_DriverDelivery> _activeDeliveries = [
-    _DriverDelivery(
-      id: 'LD-001',
-      status: 'In Transit',
-      amount: r'$2,075',
-      pickup: '1200 Industrial Blvd, Dallas, TX',
-      dropoff: '4500 Commerce Dr, Denver, CO',
-      estimatedTime: '3h 45m',
-      progress: 0.65,
-    ),
-    _DriverDelivery(
-      id: 'LD-002',
-      status: 'Assigned',
-      amount: r'$3,250',
-      pickup: '890 Warehouse Rd, Houston, TX',
-      dropoff: '2300 Market St, Phoenix, AZ',
-      estimatedTime: '5h 20m',
-      progress: 0.10,
-    ),
-  ];
+  @override
+  State<DriverDashboardScreen> createState() => _DriverDashboardScreenState();
+}
+
+class _DriverDashboardScreenState extends State<DriverDashboardScreen> {
+  bool _loading = true;
+  int _activeCount = 0;
+  int _completedCount = 0;
+  String _earnedFormatted = r'$0';
+  List<_DriverDelivery> _activeDeliveries = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadDashboard();
+  }
+
+  Future<void> _loadDashboard() async {
+    try {
+      final res = await PortalApi.get('/driver/dashboard');
+      if (!mounted) return;
+      final header = res['header'];
+      if (header is Map) {
+        PortalApi.driverUnreadNotifications.value =
+            int.tryParse('${header['unreadNotificationsCount'] ?? 0}') ?? 0;
+      }
+      final stats = res['stats'] is Map ? res['stats'] as Map : const {};
+      final list = (res['activeDeliveries'] as List?) ?? const [];
+      setState(() {
+        _activeCount = int.tryParse('${stats['activeCount'] ?? 0}') ?? 0;
+        _completedCount = int.tryParse('${stats['completedCount'] ?? 0}') ?? 0;
+        _earnedFormatted = (stats['earnedFormatted'] ?? r'$0').toString();
+        _activeDeliveries = list.whereType<Map>().map((d) => _DriverDelivery(
+              id: (d['id'] ?? d['loadId'] ?? '').toString(),
+              status: (d['status'] ?? 'Assigned').toString(),
+              amount: (d['amount'] ?? r'$0').toString(),
+              pickup: (d['pickup'] ?? '-').toString(),
+              dropoff: (d['dropoff'] ?? '-').toString(),
+              estimatedTime: (d['estimatedTime'] ?? '-').toString(),
+              progress: double.tryParse('${d['progress'] ?? 0}') ?? 0.0,
+            )).toList();
+        _loading = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -64,9 +94,11 @@ class DriverDashboardScreen extends StatelessWidget {
 
     return Container(
       color: theme.background,
-      child: ListView(
-        padding: const EdgeInsets.only(top: 10, bottom: 120),
-        children: [
+      child: RefreshIndicator(
+        onRefresh: _loadDashboard,
+        child: ListView(
+          padding: const EdgeInsets.only(top: 10, bottom: 120),
+          children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
             child: Text(
@@ -96,7 +128,7 @@ class DriverDashboardScreen extends StatelessWidget {
                     iconBg: isDark
                         ? const Color(0xFF1E3A8A)
                         : const Color(0xFFEFF6FF),
-                    value: '2',
+                    value: '$_activeCount',
                     label: 'Active',
                     theme: theme,
                   ),
@@ -114,7 +146,7 @@ class DriverDashboardScreen extends StatelessWidget {
                     iconBg: isDark
                         ? const Color(0xFF064E3B)
                         : const Color(0xFFECFDF5),
-                    value: '2',
+                    value: '$_completedCount',
                     label: 'Completed',
                     theme: theme,
                   ),
@@ -135,7 +167,7 @@ class DriverDashboardScreen extends StatelessWidget {
                     iconBg: isDark
                         ? const Color(0xFF451A03)
                         : const Color(0xFFFEF3C7),
-                    value: r'$4.1k',
+                    value: _earnedFormatted,
                     label: 'Earned',
                     theme: theme,
                   ),
@@ -162,7 +194,7 @@ class DriverDashboardScreen extends StatelessWidget {
                 ),
                 const SizedBox(width: 8),
                 InkWell(
-                  onTap: onGoToMyLoads,
+                  onTap: widget.onGoToMyLoads,
                   child: Text(
                     'All \u2192',
                     style: TextStyle(
@@ -179,26 +211,54 @@ class DriverDashboardScreen extends StatelessWidget {
           // Active Deliveries List
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: Column(
-              children: _activeDeliveries.map((delivery) {
-                final isInTransit = delivery.status == 'In Transit';
-                final tagBg = isInTransit
-                    ? (isDark
-                        ? const Color(0xFF064E3B)
-                        : const Color(0xFFDCFCE7))
-                    : (isDark
-                        ? const Color(0xFF1E3A8A)
-                        : const Color(0xFFDBEAFE));
-                final tagFg = isInTransit
-                    ? (isDark
-                        ? const Color(0xFF34D399)
-                        : const Color(0xFF166534))
-                    : (isDark
-                        ? const Color(0xFF60A5FA)
-                        : const Color(0xFF1E40AF));
+            child: _loading
+                ? const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 28),
+                    child: Center(child: CircularProgressIndicator()),
+                  )
+                : _activeDeliveries.isEmpty
+                    ? Container(
+                        margin: const EdgeInsets.only(bottom: 16),
+                        decoration: BoxDecoration(
+                          color: theme.card,
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: theme.border),
+                        ),
+                        child: const EmptyStateBox(
+                          icon: Icons.local_shipping_outlined,
+                          title: 'No active deliveries',
+                          subtitle: 'Assigned loads will appear here',
+                        ),
+                      )
+                    : Column(
+                        children: _activeDeliveries.map((delivery) {
+                          final isInTransit = delivery.status == 'In Transit';
+                          final tagBg = isInTransit
+                              ? (isDark
+                                  ? const Color(0xFF064E3B)
+                                  : const Color(0xFFDCFCE7))
+                              : (isDark
+                                  ? const Color(0xFF1E3A8A)
+                                  : const Color(0xFFDBEAFE));
+                          final tagFg = isInTransit
+                              ? (isDark
+                                  ? const Color(0xFF34D399)
+                                  : const Color(0xFF166534))
+                              : (isDark
+                                  ? const Color(0xFF60A5FA)
+                                  : const Color(0xFF1E40AF));
 
-                return GestureDetector(
-                  onTap: onGoToMyLoads,
+                          return GestureDetector(
+                            onTap: () async {
+                              await Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) =>
+                                      LoadDetailScreen(loadId: delivery.id),
+                                ),
+                              );
+                              _loadDashboard();
+                            },
                   child: Container(
                     margin: const EdgeInsets.only(bottom: 16),
                     padding: const EdgeInsets.all(16),
@@ -341,7 +401,7 @@ class DriverDashboardScreen extends StatelessWidget {
                         title: 'My Loads',
                         subtitle: 'View assigned loads',
                         theme: theme,
-                        onTap: onGoToMyLoads,
+                        onTap: widget.onGoToMyLoads,
                       ),
                     ),
                     const SizedBox(width: 14),
@@ -357,7 +417,7 @@ class DriverDashboardScreen extends StatelessWidget {
                         title: 'Earnings',
                         subtitle: 'Check your payouts',
                         theme: theme,
-                        onTap: onGoToEarnings,
+                        onTap: widget.onGoToEarnings,
                       ),
                     ),
                   ],
@@ -377,7 +437,7 @@ class DriverDashboardScreen extends StatelessWidget {
                         title: 'Compliance',
                         subtitle: 'Documents & status',
                         theme: theme,
-                        onTap: onOpenCompliance,
+                        onTap: widget.onOpenCompliance,
                       ),
                     ),
                     const SizedBox(width: 14),
@@ -393,7 +453,7 @@ class DriverDashboardScreen extends StatelessWidget {
                         title: 'Support',
                         subtitle: 'Get help',
                         theme: theme,
-                        onTap: onOpenSupport,
+                        onTap: widget.onOpenSupport,
                       ),
                     ),
                   ],
@@ -402,6 +462,7 @@ class DriverDashboardScreen extends StatelessWidget {
             ),
           ),
         ],
+        ),
       ),
     );
   }

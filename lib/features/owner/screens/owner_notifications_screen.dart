@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import '../../../core/services/portal_api.dart';
 import '../../../core/theme/theme_controller.dart';
+import '../../../core/widgets/empty_state_box.dart';
 import '../../../core/widgets/global_header.dart';
 
 class _OwnerNotif {
@@ -48,104 +50,111 @@ class _OwnerNotificationsScreenState extends State<OwnerNotificationsScreen> {
     'Compliance',
   ];
 
-  final List<_OwnerNotif> _items = [
-    _OwnerNotif(
-      id: '1',
-      title: 'Load Assignment',
-      message: 'New Load Assigned: Dallas → Denver, Pickup 9 AM',
-      time: '5 min ago',
-      type: 'Loads',
-      unread: true,
-      icon: Icons.inventory_2_outlined,
-      iconBg: const Color(0xFFEFF6FF),
-      iconColor: const Color(0xFF3B82F6),
-      day: 'Today',
-    ),
-    _OwnerNotif(
-      id: '2',
-      title: 'Payment Received',
-      message: r'Payment $950 sent via ACH on Feb 15',
-      time: '5 min ago',
-      type: 'Payments',
-      unread: true,
-      icon: Icons.payments_outlined,
-      iconBg: const Color(0xFFECFDF5),
-      iconColor: const Color(0xFF10B981),
-      day: 'Today',
-    ),
-    _OwnerNotif(
-      id: '3',
-      title: 'Insurance Alert',
-      message: 'Insurance Expiring in 5 Days - Upload New Document',
-      time: '5 min ago',
-      type: 'Compliance',
-      unread: true,
-      icon: Icons.shield_outlined,
-      iconBg: const Color(0xFFFEF3C7),
-      iconColor: const Color(0xFFF59E0B),
-      day: 'Today',
-    ),
-    _OwnerNotif(
-      id: '4',
-      title: 'System Update',
-      message: 'New features available. Check out the updated load board.',
-      time: '1 hour ago',
-      type: 'All',
-      unread: false,
-      icon: Icons.settings_outlined,
-      iconBg: const Color(0xFFF1F5F9),
-      iconColor: const Color(0xFF94A3B8),
-      day: 'Today',
-    ),
-    _OwnerNotif(
-      id: '5',
-      title: 'Load Delivered',
-      message: 'Load LD-006 delivered successfully. Rating: 5 stars.',
-      time: '2 hours ago',
-      type: 'Loads',
-      unread: false,
-      icon: Icons.inventory_2_outlined,
-      iconBg: const Color(0xFFEFF6FF),
-      iconColor: const Color(0xFF3B82F6),
-      day: 'Today',
-    ),
-    _OwnerNotif(
-      id: '6',
-      title: 'Payout Scheduled',
-      message: r'Weekly payout of $4,750 scheduled for Feb 20',
-      time: '3 hours ago',
-      type: 'Payments',
-      unread: false,
-      icon: Icons.payments_outlined,
-      iconBg: const Color(0xFFECFDF5),
-      iconColor: const Color(0xFF10B981),
-      day: 'Today',
-    ),
-    _OwnerNotif(
-      id: '7',
-      title: 'New Load Available',
-      message: r'High-paying load: Chicago → Nashville, $1,450',
-      time: 'Yesterday',
-      type: 'Loads',
-      unread: false,
-      icon: Icons.inventory_2_outlined,
-      iconBg: const Color(0xFFEFF6FF),
-      iconColor: const Color(0xFF3B82F6),
-      day: 'Earlier',
-    ),
-    _OwnerNotif(
-      id: '8',
-      title: 'CDL Renewal',
-      message: 'Driver Marcus Johnson CDL expires in 30 days',
-      time: 'Yesterday',
-      type: 'Compliance',
-      unread: false,
-      icon: Icons.shield_outlined,
-      iconBg: const Color(0xFFFEF3C7),
-      iconColor: const Color(0xFFF59E0B),
-      day: 'Earlier',
-    ),
-  ];
+  List<_OwnerNotif> _items = [];
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadNotifications();
+  }
+
+  IconData _iconForType(String type) {
+    switch (type) {
+      case 'Payments':
+        return Icons.payments_outlined;
+      case 'Compliance':
+        return Icons.shield_outlined;
+      case 'Loads':
+        return Icons.inventory_2_outlined;
+      default:
+        return Icons.settings_outlined;
+    }
+  }
+
+  Color _bgForType(String type) {
+    switch (type) {
+      case 'Payments':
+        return const Color(0xFFECFDF5);
+      case 'Compliance':
+        return const Color(0xFFFEF3C7);
+      case 'Loads':
+        return const Color(0xFFEFF6FF);
+      default:
+        return const Color(0xFFF1F5F9);
+    }
+  }
+
+  Color _fgForType(String type) {
+    switch (type) {
+      case 'Payments':
+        return const Color(0xFF10B981);
+      case 'Compliance':
+        return const Color(0xFFF59E0B);
+      case 'Loads':
+        return const Color(0xFF3B82F6);
+      default:
+        return const Color(0xFF94A3B8);
+    }
+  }
+
+  Future<void> _loadNotifications() async {
+    try {
+      final res = await PortalApi.get('/owner/notifications');
+      if (!mounted) return;
+      final list = (res['notifications'] as List?) ?? const [];
+      if (res['unreadCount'] != null) {
+        PortalApi.ownerUnreadNotifications.value =
+            int.tryParse('${res['unreadCount']}') ?? 0;
+      }
+      setState(() {
+        _items = list.whereType<Map>().map((n) {
+          final cat = (n['category'] ?? n['type'] ?? 'All').toString();
+          return _OwnerNotif(
+            id: (n['_id'] ?? n['id'] ?? '').toString(),
+            title: (n['title'] ?? n['type'] ?? 'Update').toString(),
+            message: (n['message'] ?? '').toString(),
+            time: (n['timeLabel'] ?? n['time'] ?? '').toString(),
+            type: cat,
+            unread: n['unread'] == true,
+            icon: _iconForType(cat),
+            iconBg: _bgForType(cat),
+            iconColor: _fgForType(cat),
+            day: (n['dayGroup'] ?? 'Today').toString(),
+          );
+        }).toList();
+        _loading = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _markRead(_OwnerNotif item) async {
+    if (!item.unread) return;
+    try {
+      final res = await PortalApi.patch('/owner/notifications/${item.id}/read');
+      if (!mounted) return;
+      setState(() => item.unread = false);
+      if (res['unreadCount'] != null) {
+        PortalApi.ownerUnreadNotifications.value =
+            int.tryParse('${res['unreadCount']}') ?? 0;
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _markAllRead() async {
+    try {
+      await PortalApi.patch('/owner/notifications/read-all');
+      if (!mounted) return;
+      PortalApi.ownerUnreadNotifications.value = 0;
+      setState(() {
+        for (final n in _items) {
+          n.unread = false;
+        }
+      });
+    } catch (_) {}
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -179,7 +188,7 @@ class _OwnerNotificationsScreenState extends State<OwnerNotificationsScreen> {
       }
 
       return GestureDetector(
-        onTap: () => setState(() => item.unread = false),
+        onTap: () => _markRead(item),
         child: Container(
           margin: const EdgeInsets.only(bottom: 12),
           padding: const EdgeInsets.all(16),
@@ -324,11 +333,7 @@ class _OwnerNotificationsScreenState extends State<OwnerNotificationsScreen> {
                           ),
                           const SizedBox(width: 8),
                           GestureDetector(
-                            onTap: () => setState(() {
-                              for (final n in _items) {
-                                n.unread = false;
-                              }
-                            }),
+                            onTap: _markAllRead,
                             child: Row(
                               children: [
                                 Icon(
@@ -395,7 +400,18 @@ class _OwnerNotificationsScreenState extends State<OwnerNotificationsScreen> {
                         ),
                       ),
                       const SizedBox(height: 24),
-                      if (todayList.isNotEmpty) ...[
+                      if (_loading)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 48),
+                          child: Center(child: CircularProgressIndicator()),
+                        )
+                      else if (todayList.isEmpty && earlierList.isEmpty)
+                        const EmptyStateBox(
+                          icon: Icons.notifications_none_outlined,
+                          title: 'No notifications yet',
+                          subtitle: 'Load updates, payouts, and compliance alerts will appear here',
+                        ),
+                      if (!_loading && todayList.isNotEmpty) ...[
                         Text(
                           'Today',
                           style: TextStyle(
@@ -408,7 +424,7 @@ class _OwnerNotificationsScreenState extends State<OwnerNotificationsScreen> {
                         ...todayList.map(buildCard),
                         const SizedBox(height: 12),
                       ],
-                      if (earlierList.isNotEmpty) ...[
+                      if (!_loading && earlierList.isNotEmpty) ...[
                         Text(
                           'Earlier',
                           style: TextStyle(

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import '../../../core/services/portal_api.dart';
 import '../../../core/theme/theme_controller.dart';
+import '../../../core/widgets/empty_state_box.dart';
 import 'load_detail_screen.dart';
 
 class DriverLoadItem {
@@ -31,6 +33,8 @@ class MyLoadsScreen extends StatefulWidget {
 
 class _MyLoadsScreenState extends State<MyLoadsScreen> {
   String _activeFilter = 'All';
+  bool _loading = true;
+  List<DriverLoadItem> _loadData = [];
 
   static const List<String> _filters = [
     'All',
@@ -39,44 +43,33 @@ class _MyLoadsScreenState extends State<MyLoadsScreen> {
     'Delivered',
   ];
 
-  static const List<DriverLoadItem> _loadData = [
-    DriverLoadItem(
-      id: 'LD-001',
-      status: 'In Transit',
-      amount: r'$2,075',
-      origin: 'Dallas, TX',
-      destination: 'Denver, CO',
-      ratePerMile: r'$2.45/mi',
-      time: '3h 45m',
-    ),
-    DriverLoadItem(
-      id: 'LD-002',
-      status: 'Assigned',
-      amount: r'$3,250',
-      origin: 'Houston, TX',
-      destination: 'Phoenix, AZ',
-      ratePerMile: r'$2.78/mi',
-      time: '5h 20m',
-    ),
-    DriverLoadItem(
-      id: 'LD-003',
-      status: 'Delivered',
-      amount: r'$950',
-      origin: 'Memphis, TN',
-      destination: 'St. Louis, MO',
-      ratePerMile: r'$3.1/mi',
-      time: '2026-02-15',
-    ),
-    DriverLoadItem(
-      id: 'LD-004',
-      status: 'Delivered',
-      amount: r'$1,200',
-      origin: 'San Antonio, TX',
-      destination: 'Oklahoma City, OK',
-      ratePerMile: r'$2.68/mi',
-      time: '2026-02-14',
-    ),
-  ];
+  @override
+  void initState() {
+    super.initState();
+    _fetchLoads();
+  }
+
+  Future<void> _fetchLoads() async {
+    try {
+      final res = await PortalApi.get('/driver/loads');
+      if (!mounted) return;
+      final list = (res['loads'] as List?) ?? const [];
+      setState(() {
+        _loadData = list.whereType<Map>().map((l) => DriverLoadItem(
+              id: (l['loadId'] ?? l['id'] ?? '').toString(),
+              status: (l['status'] ?? 'Assigned').toString(),
+              amount: (l['amount'] ?? l['totalRate'] ?? r'$0').toString(),
+              origin: (l['origin'] ?? '-').toString(),
+              destination: (l['destination'] ?? '-').toString(),
+              ratePerMile: (l['ratePerMile'] ?? r'$0/mi').toString(),
+              time: (l['estimatedTime'] ?? l['time'] ?? '-').toString(),
+            )).toList();
+        _loading = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -131,41 +124,55 @@ class _MyLoadsScreenState extends State<MyLoadsScreen> {
             ),
           ),
           Expanded(
-            child: ListView.builder(
-              padding: const EdgeInsets.fromLTRB(15, 10, 15, 100),
-              itemCount: filtered.length,
-              itemBuilder: (_, index) {
-                final item = filtered[index];
-                final badgeBg = item.status == 'In Transit'
-                    ? (isDark
-                        ? const Color(0xFF10B981).withValues(alpha: 0.15)
-                        : const Color(0xFFDCFCE7))
-                    : item.status == 'Assigned'
-                        ? (isDark
-                            ? const Color(0xFF3B82F6).withValues(alpha: 0.15)
-                            : const Color(0xFFDBEAFE))
-                        : (isDark
-                            ? const Color(0xFF94A3B8).withValues(alpha: 0.1)
-                            : const Color(0xFFF3F4F6));
-                final badgeFg = item.status == 'In Transit'
-                    ? (isDark
-                        ? const Color(0xFF4ADE80)
-                        : const Color(0xFF059669))
-                    : item.status == 'Assigned'
-                        ? (isDark
-                            ? const Color(0xFF60A5FA)
-                            : const Color(0xFF2563EB))
-                        : theme.textSecondary;
+            child: _loading
+                ? const Center(child: CircularProgressIndicator())
+                : filtered.isEmpty
+                    ? EmptyStateBox(
+                        icon: Icons.inventory_2_outlined,
+                        title: _activeFilter == 'All'
+                            ? 'No loads assigned'
+                            : 'No $_activeFilter loads',
+                        subtitle: 'Assigned loads from dispatch will appear here',
+                      )
+                    : RefreshIndicator(
+                        onRefresh: _fetchLoads,
+                        child: ListView.builder(
+                          padding: const EdgeInsets.fromLTRB(15, 10, 15, 100),
+                          itemCount: filtered.length,
+                          itemBuilder: (_, index) {
+                            final item = filtered[index];
+                            final badgeBg = item.status == 'In Transit'
+                                ? (isDark
+                                    ? const Color(0xFF10B981).withValues(alpha: 0.15)
+                                    : const Color(0xFFDCFCE7))
+                                : item.status == 'Assigned'
+                                    ? (isDark
+                                        ? const Color(0xFF3B82F6).withValues(alpha: 0.15)
+                                        : const Color(0xFFDBEAFE))
+                                    : (isDark
+                                        ? const Color(0xFF94A3B8).withValues(alpha: 0.1)
+                                        : const Color(0xFFF3F4F6));
+                            final badgeFg = item.status == 'In Transit'
+                                ? (isDark
+                                    ? const Color(0xFF4ADE80)
+                                    : const Color(0xFF059669))
+                                : item.status == 'Assigned'
+                                    ? (isDark
+                                        ? const Color(0xFF60A5FA)
+                                        : const Color(0xFF2563EB))
+                                    : theme.textSecondary;
 
-                return GestureDetector(
-                  onTap: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => LoadDetailScreen(loadId: item.id),
-                      ),
-                    );
-                  },
+                            return GestureDetector(
+                              onTap: () async {
+                                await Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) =>
+                                        LoadDetailScreen(loadId: item.id),
+                                  ),
+                                );
+                                _fetchLoads();
+                              },
                   child: Container(
                     margin: const EdgeInsets.only(bottom: 15),
                     padding: const EdgeInsets.all(20),
@@ -309,6 +316,7 @@ class _MyLoadsScreenState extends State<MyLoadsScreen> {
                 );
               },
             ),
+          ),
           ),
         ],
       ),

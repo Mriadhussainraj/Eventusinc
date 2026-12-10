@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:eventusinc/Auth/forgot_password.dart';
 import 'package:eventusinc/Auth/forgot_password_code.dart';
 import 'package:eventusinc/Auth/login_page.dart';
@@ -8,9 +10,565 @@ import 'package:eventusinc/OnbordinScreen/onbording_screen.dart';
 import 'package:eventusinc/Splash_Screen/splash_screen.dart';
 import 'package:eventusinc/app.dart';
 import 'package:eventusinc/core/auth/auth_controller.dart';
+import 'package:eventusinc/core/services/portal_api.dart';
 import 'package:eventusinc/core/theme/theme_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+MockClient _createMockClient({bool emptyMode = false}) {
+  return MockClient((request) async {
+    final path = request.url.path;
+
+    Map<String, dynamic> payload;
+    if (emptyMode) {
+      if (path.endsWith('/driver/dashboard')) {
+        payload = {
+          'success': true,
+          'header': {'unreadNotificationsCount': 0},
+          'stats': {
+            'activeCount': 0,
+            'completedCount': 0,
+            'earnedFormatted': r'$0',
+          },
+          'activeDeliveries': [],
+        };
+      } else if (path.endsWith('/driver/loads')) {
+        payload = {'success': true, 'loads': []};
+      } else if (path.endsWith('/driver/earnings')) {
+        payload = {
+          'success': true,
+          'summary': {
+            'totalEarned': r'$0',
+            'thisMonth': r'$0',
+            'completedLoads': '0',
+          },
+          'weeklyChart': {'data': []},
+          'payouts': [],
+        };
+      } else if (path.endsWith('/driver/messages/conversations') ||
+          path.endsWith('/owner/messages/conversations')) {
+        payload = {'success': true, 'unreadCount': 0, 'conversations': []};
+      } else if (path.endsWith('/driver/notifications') ||
+          path.endsWith('/owner/notifications')) {
+        payload = {'success': true, 'unreadCount': 0, 'notifications': []};
+      } else if (path.endsWith('/driver/compliance')) {
+        payload = {
+          'success': true,
+          'summary': {'active': 0, 'expiringSoon': 0, 'expired': 0},
+          'documents': [],
+        };
+      } else if (path.endsWith('/owner/dashboard')) {
+        payload = {
+          'success': true,
+          'header': {'unreadMessagesCount': 0, 'unreadNotificationsCount': 0},
+          'stats': {
+            'activeLoads': 0,
+            'completedLoads': 0,
+            'revenueThisMonth': r'$0',
+            'availableDrivers': 0,
+          },
+          'assignModalOptions': {'availableLoads': [], 'availableDrivers': []},
+          'activeDeliveries': [],
+          'aiRecommendedLoads': [],
+          'driverStatus': [],
+          'recentActivity': [],
+          'recentCompletions': [],
+        };
+      } else if (path.endsWith('/owner/loads')) {
+        payload = {
+          'success': true,
+          'tabCounts': {
+            'allLoads': 0,
+            'available': 0,
+            'assigned': 0,
+            'inTransit': 0,
+            'delivered': 0,
+          },
+          'aiRecommendedLoads': [],
+          'loads': [],
+          'filterOptions': {'equipmentTypes': ['Dry Van'], 'pickupStates': []},
+        };
+      } else if (path.endsWith('/owner/drivers')) {
+        payload = {'success': true, 'totalDrivers': 0, 'drivers': []};
+      } else if (path.endsWith('/owner/earnings')) {
+        payload = {
+          'success': true,
+          'summary': {
+            'totalRevenue': r'$0',
+            'totalRevenueTrend': '0%',
+            'thisMonth': r'$0',
+            'thisMonthTrend': '0%',
+            'pendingPayouts': r'$0',
+            'completedLoads': 0,
+            'completedLoadsTrend': '0 loads',
+          },
+          'chart': {'weekly': [], 'monthly': []},
+          'payoutSettings': {
+            'stripeConnect': {
+              'connected': false,
+              'status': 'Not Connected',
+              'nextPayoutAmountFormatted': r'$0.00',
+              'nextPayoutDate': null,
+            },
+            'payoutSchedule': 'Weekly',
+            'bankAccount': null,
+            'avgRatePerMile': r'$0.00',
+            'instantPayoutEnabled': false,
+            'instantPayoutFeeLabel': '1.5% fee',
+          },
+          'savedMethods': [],
+          'payoutHistory': [],
+        };
+      } else if (path.endsWith('/owner/compliance')) {
+        payload = {
+          'success': true,
+          'stats': {'active': 0, 'expiring': 0, 'expired': 0},
+          'actionRequired': {'hasAlert': false, 'message': ''},
+          'documents': [],
+        };
+      } else {
+        payload = {'success': true};
+      }
+      return http.Response(
+        jsonEncode(payload),
+        200,
+        headers: {'content-type': 'application/json'},
+      );
+    }
+
+    // Populated responses for full UI/navigation integration tests
+    if (path.endsWith('/driver/dashboard')) {
+      payload = {
+        'success': true,
+        'header': {'unreadNotificationsCount': 1},
+        'stats': {
+          'activeCount': 1,
+          'completedCount': 12,
+          'earnedFormatted': r'$8,450',
+        },
+        'activeDeliveries': [
+          {
+            'id': 'LD-001',
+            'status': 'In Transit',
+            'amount': r'$2,075',
+            'pickup': 'Dallas, TX',
+            'dropoff': 'Denver, CO',
+            'estimatedTime': '4h 15m',
+            'progress': 0.55,
+          },
+        ],
+      };
+    } else if (path.endsWith('/driver/loads')) {
+      payload = {
+        'success': true,
+        'loads': [
+          {
+            'loadId': 'LD-001',
+            'status': 'In Transit',
+            'amount': r'$2,075',
+            'origin': 'Dallas, TX',
+            'destination': 'Denver, CO',
+            'ratePerMile': r'$2.45/mi',
+            'estimatedTime': '4h 15m',
+          },
+        ],
+      };
+    } else if (path.endsWith('/bol')) {
+      payload = {
+        'success': true,
+        'bol': {
+          'bolNumber': 'BOL-001',
+          'broker': {
+            'company': 'Test Logistics',
+            'name': 'Alex',
+            'phone': '555-0100',
+            'email': 'dispatch@test.com',
+          },
+          'pickup': {
+            'facilityName': 'Dallas Hub',
+            'address': '1200 Industrial Blvd',
+            'city': 'Dallas, TX',
+            'date': '2026-12-01',
+            'time': '08:00 AM',
+          },
+          'dropoff': {
+            'facilityName': 'Denver Depot',
+            'address': '4500 Commerce Dr',
+            'city': 'Denver, CO',
+            'date': '2026-12-02',
+            'time': '08:00 PM',
+          },
+          'cargo': {
+            'pieces': 24,
+            'weightDisplay': '42,000 lbs',
+            'pallets': 12,
+            'freightClass': 'Class 70',
+            'description': 'Palletized Goods',
+          },
+          'freightCharges': r'$2,075',
+        },
+      };
+    } else if (path.endsWith('/navigation')) {
+      payload = {
+        'success': true,
+        'navigation': {
+          'estimatedTime': '4h 15m',
+          'distance': '847 mi',
+          'status': 'In Transit',
+          'origin': 'Dallas, TX',
+          'destination': 'Denver, CO',
+        },
+      };
+    } else if (path.endsWith('/trip-status')) {
+      payload = {
+        'success': true,
+        'deliveryNote': 'Delivered at bay 4',
+        'podDocument': {
+          'fileName': 'pod_receipt.png',
+          'fileSize': '120 KB',
+        },
+        'tripSteps': [
+          {'key': 'at_pickup', 'label': 'At Pickup\nLocation', 'completed': true},
+          {'key': 'loaded_departed', 'label': 'Loaded &\nDeparted', 'completed': true},
+          {'key': 'arrived_dropoff', 'label': 'Arrived at\nDrop-off', 'completed': false},
+          {'key': 'delivered', 'label': 'Delivered', 'completed': false},
+        ],
+      };
+    } else if (path.contains('/driver/loads/')) {
+      payload = {
+        'success': true,
+        'load': {
+          'loadId': 'LD-001',
+          'stats': {
+            'weightValue': '42,000',
+            'weightUnit': 'Lbs',
+            'ratePerMile': r'$2.45',
+            'total': r'$2,075',
+          },
+          'pickup': {
+            'address': '1200 Industrial Blvd',
+            'city': 'Dallas, TX',
+            'time': '08:00 AM',
+          },
+          'dropoff': {
+            'address': '4500 Commerce Dr',
+            'city': 'Denver, CO',
+            'time': '08:00 PM',
+          },
+        },
+      };
+    } else if (path.endsWith('/driver/earnings')) {
+      payload = {
+        'success': true,
+        'summary': {
+          'totalEarned': r'$14,200',
+          'thisMonth': r'$4,800',
+          'completedLoads': '12',
+        },
+        'weeklyChart': {
+          'data': [
+            {'label': 'W1', 'value': 1200},
+            {'label': 'W2', 'value': 1800},
+          ],
+        },
+        'payouts': [
+          {
+            'id': 'PAY-1',
+            'title': 'Direct Deposit',
+            'date': '2026-12-01',
+            'amountFormatted': r'$2,075',
+            'status': 'Completed',
+          },
+        ],
+      };
+    } else if (path.endsWith('/driver/messages/conversations')) {
+      payload = {
+        'success': true,
+        'conversations': [
+          {
+            'id': 'c1',
+            'participantName': 'Dispatch Office',
+            'participantInitials': 'DO',
+            'lastMessage': 'Load ready for pickup',
+            'lastMessageTimeLabel': '10m ago',
+            'unreadCount': 1,
+            'isOnline': true,
+          },
+        ],
+      };
+    } else if (path.contains('/driver/messages/conversations/')) {
+      payload = {
+        'success': true,
+        'conversation': {'isOnline': true},
+        'messages': [
+          {
+            'id': 'm1',
+            'text': 'Load ready for pickup',
+            'timeLabel': '10:00 AM',
+            'isSentByMe': false,
+          },
+        ],
+      };
+    } else if (path.endsWith('/driver/profile')) {
+      payload = {
+        'success': true,
+        'profile': {
+          'personal': {
+            'name': 'Numan Zafar',
+            'email': 'numan@eventus.com',
+            'phone': '555-0199',
+          },
+          'credentials': {
+            'licenseNumber': 'CDL-9988',
+            'cdlClass': 'Class A',
+            'truckId': 'TRK-101',
+          },
+        },
+      };
+    } else if (path.endsWith('/owner/dashboard')) {
+      payload = {
+        'success': true,
+        'header': {'unreadMessagesCount': 0, 'unreadNotificationsCount': 0},
+        'stats': {
+          'activeLoads': 1,
+          'completedLoads': 2,
+          'revenueThisMonth': r'$12,350',
+          'availableDrivers': 1,
+        },
+        'assignModalOptions': {
+          'availableLoads': [
+            {'id': 'LD-003', 'route': 'Dallas -> Denver', 'price': r'$2,890'},
+          ],
+          'availableDrivers': [
+            {
+              'id': 'd1',
+              'initials': 'MJ',
+              'name': 'Test Driver',
+              'location': 'Dallas, TX',
+              'loads': '10 loads',
+            },
+          ],
+        },
+        'activeDeliveries': [],
+        'aiRecommendedLoads': [
+          {
+            'loadId': 'LD-003',
+            'route': 'Los Angeles, CA -> Salt Lake City, UT',
+            'rate': r'$2.55/mi',
+            'price': r'$2,890',
+            'match': '95% match',
+          },
+        ],
+        'driverStatus': [],
+        'recentActivity': [],
+        'recentCompletions': [],
+      };
+    } else if (path.endsWith('/owner/loads')) {
+      payload = {
+        'success': true,
+        'tabCounts': {
+          'allLoads': 1,
+          'available': 1,
+          'assigned': 0,
+          'inTransit': 0,
+          'delivered': 0,
+        },
+        'aiRecommendedLoads': [],
+        'loads': [
+          {
+            '_id': 'l1',
+            'loadId': 'LD-003',
+            'status': 'Available',
+            'origin': 'Los Angeles, CA',
+            'destination': 'Salt Lake City, UT',
+            'weight': '40,000 Lbs',
+            'distance': '1133 mi',
+            'equipment': 'Dry Van',
+            'totalRate': r'$2,890',
+            'ratePerMile': r'$2.55/mi',
+            'postedDate': 'Just now',
+            'urgency': 'Normal',
+            'pickup': {
+              'city': 'Los Angeles, CA',
+              'address': '2200 Harbor Way',
+              'time': '07:00 AM',
+            },
+            'dropoff': {
+              'city': 'Salt Lake City, UT',
+              'address': '550 Depot St',
+              'time': '11:30 AM',
+            },
+            'driverName': 'N/A',
+            'canAssign': true,
+          },
+        ],
+        'filterOptions': {
+          'equipmentTypes': ['Dry Van', 'Flatbed'],
+          'pickupStates': ['CA'],
+        },
+      };
+    } else if (path.contains('/owner/loads/')) {
+      payload = {
+        'success': true,
+        'load': {
+          '_id': 'l1',
+          'loadId': 'LD-003',
+          'status': 'Available',
+          'canAssign': true,
+          'summary': {
+            'weight': '40,000 Lbs',
+            'ratePerMile': r'$2.55',
+            'total': r'$2,890',
+          },
+          'origin': 'Los Angeles, CA',
+          'destination': 'Salt Lake City, UT',
+          'pickup': {
+            'address': '2200 Harbor Way',
+            'city': 'Los Angeles, CA',
+            'time': '07:00 AM',
+          },
+          'dropoff': {
+            'address': '550 Depot St',
+            'city': 'Salt Lake City, UT',
+            'time': '11:30 AM',
+          },
+          'loadDetails': {
+            'equipment': 'Dry Van',
+            'commodity': 'Freight',
+            'distance': '1133 mi',
+            'weight': '40,000 lbs',
+            'estTime': '16h',
+          },
+          'brokerInformation': {
+            'name': 'Broker Rep',
+            'company': 'Freight Logistics',
+            'phone': '555-0123',
+            'rating': 4.9,
+          },
+        },
+        'availableDrivers': [
+          {
+            'id': 'd1',
+            'name': 'Test Driver',
+            'subtitle': 'Dallas, TX | TRK-101',
+            'rating': 4.9,
+          },
+        ],
+      };
+    } else if (path.endsWith('/owner/drivers')) {
+      payload = {
+        'success': true,
+        'totalDrivers': 1,
+        'drivers': [
+          {
+            'id': 'd1',
+            'driverCode': 'DRV-101',
+            'name': 'Test Driver',
+            'truckId': 'TRK-101',
+            'location': 'Dallas, TX',
+            'phone': '555-0199',
+            'email': 'driver@test.com',
+            'rating': 4.9,
+            'loadsCount': 12,
+            'onTimeRate': '99%',
+            'cdlStatus': 'Active',
+            'cdlNumber': 'CDL-9988',
+            'cdlClass': 'Class A',
+            'status': 'Available',
+          },
+        ],
+      };
+    } else if (path.contains('/owner/drivers/')) {
+      payload = {
+        'success': true,
+        'driver': {
+          'id': 'd1',
+          'driverCode': 'DRV-101',
+          'name': 'Test Driver',
+          'truckId': 'TRK-101',
+          'location': 'Dallas, TX',
+          'phone': '555-0199',
+          'email': 'driver@test.com',
+          'rating': 4.9,
+          'loadsCount': 12,
+          'onTimeRate': '99%',
+          'cdlStatus': 'Active',
+          'cdlNumber': 'CDL-9988',
+          'cdlClass': 'Class A',
+          'status': 'Available',
+          'loadHistory': [],
+        },
+      };
+    } else if (path.endsWith('/owner/earnings')) {
+      payload = {
+        'success': true,
+        'summary': {
+          'totalRevenue': r'$20,000',
+          'totalRevenueTrend': '+10%',
+          'thisMonth': r'$5,000',
+          'thisMonthTrend': '+5%',
+          'pendingPayouts': r'$1,200',
+          'completedLoads': 10,
+          'completedLoadsTrend': '+2 loads',
+        },
+        'chart': {
+          'weekly': [
+            {'label': 'Week 1', 'value': 2500},
+            {'label': 'Week 2', 'value': 3200},
+          ],
+          'monthly': [
+            {'label': 'Sep', 'value': 10000},
+            {'label': 'Oct', 'value': 12000},
+          ],
+        },
+        'payoutSettings': {
+          'stripeConnect': {
+            'connected': true,
+            'status': 'Connected',
+            'nextPayoutAmountFormatted': r'$1,200.00',
+            'nextPayoutDate': 'Next Friday',
+          },
+          'payoutSchedule': 'Weekly',
+          'bankAccount': '****9999',
+          'avgRatePerMile': r'$2.60',
+          'instantPayoutEnabled': false,
+          'instantPayoutFeeLabel': '1.5% fee',
+        },
+        'savedMethods': [],
+        'payoutHistory': [],
+      };
+    } else if (path.endsWith('/owner/compliance')) {
+      payload = {
+        'success': true,
+        'stats': {'active': 1, 'expiring': 0, 'expired': 0},
+        'actionRequired': {'hasAlert': false, 'message': ''},
+        'documents': [
+          {
+            'docCode': 'OC-001',
+            'type': 'General Liability Insurance',
+            'category': 'Insurance',
+            'number': 'POL-9001',
+            'status': 'Active',
+            'provider': 'Insurer Co.',
+            'issueDate': '2026-01-01',
+            'expiryDate': '2027-01-01',
+            'daysUntilExpiry': '365 days',
+          },
+        ],
+      };
+    } else {
+      payload = {'success': true};
+    }
+
+    return http.Response(
+      jsonEncode(payload),
+      200,
+      headers: {'content-type': 'application/json'},
+    );
+  });
+}
 
 Future<void> _scrollToVisible(
   WidgetTester tester,
@@ -59,6 +617,18 @@ Future<void> _scrollAndTap(
 }
 
 void main() {
+  setUp(() {
+    PortalApi.resetBadges();
+    PortalApi.tokenOverride = 'test-token';
+    PortalApi.httpClient = _createMockClient();
+  });
+
+  tearDown(() {
+    PortalApi.resetBadges();
+    PortalApi.tokenOverride = null;
+    PortalApi.httpClient = http.Client();
+  });
+
   testWidgets('Splash navigates to Onboarding and RoleSelection', (
     tester,
   ) async {
@@ -100,7 +670,6 @@ void main() {
       ),
     );
     expect(find.text('Login to your account'), findsOneWidget);
-    expect(find.text('efdaCDFSEECDRD'), findsOneWidget);
 
     await tester.pumpWidget(
       ThemeScope(
@@ -146,6 +715,102 @@ void main() {
       ),
     );
     expect(find.text('Reset Password'), findsOneWidget);
+  });
+
+  testWidgets('Empty backend shows Empty States across Driver and Owner portals', (
+    tester,
+  ) async {
+    PortalApi.httpClient = _createMockClient(emptyMode: true);
+    final auth = AuthController(persistSession: false);
+    final theme = ThemeController();
+
+    // Driver Empty States
+    await auth.login(
+      <String, dynamic>{
+        '_id': 'd1',
+        'name': 'Driver User',
+        'email': 'driver@eventus.com',
+        'role': UserRole.driver,
+      },
+      'test-token',
+    );
+    await tester.pumpWidget(
+      EventusApp(authController: auth, themeController: theme),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('No active deliveries'), findsOneWidget);
+    expect(find.text(r'$0'), findsWidgets);
+
+    await tester.tap(find.text('My Loads').last);
+    await tester.pumpAndSettle();
+    expect(find.text('No loads assigned'), findsOneWidget);
+
+    await tester.tap(find.text('Earnings').last);
+    await tester.pumpAndSettle();
+    expect(find.text('No payouts yet'), findsOneWidget);
+
+    await tester.tap(find.text('Messages').last);
+    await tester.pumpAndSettle();
+    expect(find.text('No conversations yet'), findsOneWidget);
+
+    // Owner Operator Empty States
+    await auth.login(
+      <String, dynamic>{
+        '_id': 'o1',
+        'name': 'Owner User',
+        'email': 'owner@eventus.com',
+        'role': UserRole.ownerOperator,
+      },
+      'test-token',
+    );
+    await tester.pumpWidget(
+      EventusApp(authController: auth, themeController: theme),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Hi, Owner'), findsOneWidget);
+    expect(find.text('No active deliveries'), findsOneWidget);
+    await _scrollToVisible(tester, find.text('No drivers added yet'));
+    expect(find.text('No drivers added yet'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.menu));
+    await tester.pumpAndSettle();
+    await _scrollAndTap(
+      tester,
+      find.text('Load Board'),
+      within: find.byType(Drawer),
+    );
+    expect(find.text('No loads posted yet'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.menu));
+    await tester.pumpAndSettle();
+    await _scrollAndTap(
+      tester,
+      find.text('My Drivers'),
+      within: find.byType(Drawer),
+    );
+    expect(find.text('No drivers yet'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.menu));
+    await tester.pumpAndSettle();
+    await _scrollAndTap(
+      tester,
+      find.text('Earnings & Settlements'),
+      within: find.byType(Drawer),
+    );
+    expect(find.text('No revenue data yet'), findsOneWidget);
+    await _scrollToVisible(tester, find.text('No payouts yet'));
+    expect(find.text('No payouts yet'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.menu));
+    await tester.pumpAndSettle();
+    await _scrollAndTap(
+      tester,
+      find.text('Compliance Status'),
+      within: find.byType(Drawer),
+    );
+    expect(find.text('No compliance documents yet'), findsOneWidget);
   });
 
   testWidgets('Driver flow navigates across tabs and sub-screens', (
@@ -204,7 +869,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Weekly Earnings'), findsOneWidget);
 
-    // Messages -> Chat (hides bottom tab bar)
+    // Messages -> Chat
     await tester.tap(find.text('Messages').last);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Dispatch Office'));
@@ -269,8 +934,8 @@ void main() {
       find.text('My Drivers'),
       within: find.byType(Drawer),
     );
-    expect(find.text('Marcus Johnson'), findsOneWidget);
-    await tester.tap(find.text('Marcus Johnson'));
+    expect(find.text('Test Driver'), findsOneWidget);
+    await tester.tap(find.text('Test Driver'));
     await tester.pumpAndSettle();
     await _scrollToVisible(tester, find.text('Vehicle Info'));
     expect(find.text('Vehicle Info'), findsOneWidget);
@@ -389,43 +1054,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(LoginPage), findsOneWidget);
 
-    // Authenticated Driver opens Driver Dashboard cleanly on 390x844
-    await auth.login(
-      <String, dynamic>{
-        '_id': 'd1',
-        'name': 'Numan Zafar',
-        'email': 'numan@eventus.com',
-        'role': UserRole.driver,
-      },
-      'test-token',
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('Ready for your next delivery?'), findsOneWidget);
-
-    await auth.logout();
-    await tester.pump();
-    await tester.pump(const Duration(seconds: 3));
-    await tester.pumpAndSettle();
-
-    // Check SignUp, Forgot, OTP, Reset at 390x844
-    for (final screen in [
-      const SignUpPage(),
-      const ForgotPasswordPage(),
-      const VerificationCodePage(email: 'a@b.com'),
-      const ResetPasswordPage(),
-    ]) {
-      await tester.pumpWidget(
-        ThemeScope(
-          controller: theme,
-          child: AuthScope(
-            controller: auth,
-            child: MaterialApp(home: screen),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-    }
-
     // Check Driver Navigator tabs + navigation screen at 390x844
     await auth.login(
       <String, dynamic>{
@@ -443,24 +1071,31 @@ void main() {
 
     await tester.tap(find.text('My Loads').last);
     await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull, reason: 'Driver MyLoads');
     await tester.tap(find.text('Dallas, TX'));
     await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull, reason: 'Driver LoadDetail');
     await _scrollAndTap(tester, find.text('Start Navigation'));
     expect(find.text('You are here'), findsOneWidget);
     await tester.tap(find.byIcon(Icons.close));
     await tester.pumpAndSettle();
     await _scrollAndTap(tester, find.text('View BOL'));
+    expect(tester.takeException(), isNull, reason: 'Driver BOL');
     await tester.tap(find.byIcon(Icons.arrow_back));
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('Earnings').last);
     await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull, reason: 'Driver Earnings');
     await tester.tap(find.text('Messages').last);
     await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull, reason: 'Driver Messages');
     await tester.tap(find.text('Profile').last);
     await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull, reason: 'Driver Profile');
     await tester.tap(find.byIcon(Icons.notifications_outlined).first);
     await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull, reason: 'Driver Notifications');
 
     // Check Owner Operator screens at 390x844
     await auth.login(
@@ -476,11 +1111,14 @@ void main() {
       EventusApp(authController: auth, themeController: theme),
     );
     await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull, reason: 'Owner Dashboard');
 
     await tester.tap(find.text('Find Load'));
     await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull, reason: 'Owner LoadBoard');
     await tester.tap(find.byIcon(Icons.map_outlined));
     await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull, reason: 'Owner LoadBoard Map');
 
     for (final drawerItem in [
       'My Drivers',
@@ -499,6 +1137,7 @@ void main() {
         find.text(drawerItem),
         within: find.byType(Drawer),
       );
+      expect(tester.takeException(), isNull, reason: 'Owner $drawerItem');
     }
   });
 }

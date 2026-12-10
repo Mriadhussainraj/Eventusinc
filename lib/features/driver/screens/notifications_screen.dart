@@ -1,68 +1,97 @@
 import 'package:flutter/material.dart';
+import '../../../core/services/portal_api.dart';
 import '../../../core/theme/theme_controller.dart';
+import '../../../core/widgets/empty_state_box.dart';
 
-class DriverNotificationsScreen extends StatelessWidget {
+class _DriverNotificationItem {
+  _DriverNotificationItem({
+    required this.id,
+    required this.type,
+    required this.message,
+    required this.time,
+    required this.icon,
+    required this.unread,
+  });
+
+  final String id;
+  final String type;
+  final String message;
+  final String time;
+  final IconData icon;
+  bool unread;
+}
+
+class DriverNotificationsScreen extends StatefulWidget {
   const DriverNotificationsScreen({super.key});
 
-  static const List<({String id, String type, String message, String time, IconData icon})>
-      _notifications = [
-    (
-      id: '1',
-      type: 'Load Assignment',
-      message: 'New Load Assigned: Dallas → Denver, Pickup 9 AM',
-      time: '5 min ago',
-      icon: Icons.inventory_2_outlined,
-    ),
-    (
-      id: '2',
-      type: 'Payment Received',
-      message: r'Payment $950 sent via ACH on Feb 15',
-      time: '5 min ago',
-      icon: Icons.attach_money,
-    ),
-    (
-      id: '3',
-      type: 'Insurance Alert',
-      message: 'Insurance Expiring in 5 Days - Upload New Document',
-      time: '5 min ago',
-      icon: Icons.shield_outlined,
-    ),
-    (
-      id: '4',
-      type: 'System Update',
-      message: 'New features available. Check out the updated load board.',
-      time: '1 hour ago',
-      icon: Icons.settings_outlined,
-    ),
-    (
-      id: '5',
-      type: 'Load Delivered',
-      message: 'Load LD-006 delivered successfully. Rating: 5 stars.',
-      time: '2 hours ago',
-      icon: Icons.inventory_2_outlined,
-    ),
-    (
-      id: '6',
-      type: 'Payout Scheduled',
-      message: r'Weekly payout of $4,750 scheduled for Feb 20',
-      time: '3 hours ago',
-      icon: Icons.attach_money,
-    ),
-    (
-      id: '7',
-      type: 'New Load Available',
-      message: r'High-paying load: Chicago → Nashville, $1,450',
-      time: 'Yesterday',
-      icon: Icons.inventory_2_outlined,
-    ),
-    (
-      id: '8',
-      type: 'CDL Renewal',
-      message: 'Driver Marcus Johnson CDL expires in 30 days',
-      time: 'Yesterday',
-      icon: Icons.shield_outlined,
-    ),
-  ];
+  @override
+  State<DriverNotificationsScreen> createState() =>
+      _DriverNotificationsScreenState();
+}
+
+class _DriverNotificationsScreenState extends State<DriverNotificationsScreen> {
+  bool _loading = true;
+  List<_DriverNotificationItem> _notifications = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadNotifications();
+  }
+
+  IconData _iconForType(String type) {
+    switch (type) {
+      case 'Payment Received':
+      case 'Payout Scheduled':
+        return Icons.attach_money;
+      case 'Insurance Alert':
+      case 'CDL Renewal':
+        return Icons.shield_outlined;
+      case 'System Update':
+        return Icons.settings_outlined;
+      default:
+        return Icons.inventory_2_outlined;
+    }
+  }
+
+  Future<void> _loadNotifications() async {
+    try {
+      final res = await PortalApi.get('/driver/notifications');
+      if (!mounted) return;
+      final list = (res['notifications'] as List?) ?? const [];
+      final unreadCount = int.tryParse('${res['unreadCount'] ?? 0}') ?? 0;
+      PortalApi.driverUnreadNotifications.value = unreadCount;
+      setState(() {
+        _notifications = list.whereType<Map>().map((n) {
+          final type = (n['type'] ?? n['title'] ?? 'Update').toString();
+          return _DriverNotificationItem(
+            id: (n['_id'] ?? n['id'] ?? '').toString(),
+            type: type,
+            message: (n['message'] ?? '').toString(),
+            time: (n['timeLabel'] ?? n['time'] ?? '').toString(),
+            icon: _iconForType(type),
+            unread: n['unread'] == true,
+          );
+        }).toList();
+        _loading = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _markRead(_DriverNotificationItem item) async {
+    if (!item.unread) return;
+    try {
+      final res = await PortalApi.patch('/driver/notifications/${item.id}/read');
+      if (!mounted) return;
+      setState(() => item.unread = false);
+      if (res['unreadCount'] != null) {
+        PortalApi.driverUnreadNotifications.value =
+            int.tryParse('${res['unreadCount']}') ?? 0;
+      }
+    } catch (_) {}
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -71,47 +100,60 @@ class DriverNotificationsScreen extends StatelessWidget {
 
     return Scaffold(
       backgroundColor: theme.background,
-      body: ListView.builder(
-        padding: const EdgeInsets.fromLTRB(16, 15, 16, 100),
-        itemCount: _notifications.length,
-        itemBuilder: (_, index) {
-          final item = _notifications[index];
-          Color iconColor;
-          Color bgColor;
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : _notifications.isEmpty
+              ? const EmptyStateBox(
+                  icon: Icons.notifications_none_outlined,
+                  title: 'No notifications yet',
+                  subtitle: 'Load updates and payout alerts will appear here',
+                )
+              : RefreshIndicator(
+                  onRefresh: _loadNotifications,
+                  child: ListView.builder(
+                    padding: const EdgeInsets.fromLTRB(16, 15, 16, 100),
+                    itemCount: _notifications.length,
+                    itemBuilder: (_, index) {
+                      final item = _notifications[index];
+                      Color iconColor;
+                      Color bgColor;
 
-          switch (item.type) {
-            case 'Load Assignment':
-            case 'Load Delivered':
-            case 'New Load Available':
-              iconColor = theme.accent;
-              bgColor = isDark
-                  ? const Color(0xFF3B82F6).withValues(alpha: 0.15)
-                  : const Color(0xFFEFF6FF);
-            case 'Payment Received':
-            case 'Payout Scheduled':
-              iconColor = theme.success;
-              bgColor = isDark
-                  ? const Color(0xFF10B981).withValues(alpha: 0.15)
-                  : const Color(0xFFECFDF5);
-            case 'Insurance Alert':
-            case 'CDL Renewal':
-              iconColor = theme.warning;
-              bgColor = isDark
-                  ? const Color(0xFFF59E0B).withValues(alpha: 0.15)
-                  : const Color(0xFFFFFBEB);
-            case 'System Update':
-              iconColor = theme.textSecondary;
-              bgColor = isDark
-                  ? const Color(0xFF94A3B8).withValues(alpha: 0.15)
-                  : const Color(0xFFF1F5F9);
-            default:
-              iconColor = theme.primary;
-              bgColor = isDark
-                  ? const Color(0xFFCAA052).withValues(alpha: 0.15)
-                  : const Color(0xFFFEF3C7);
-          }
+                      switch (item.type) {
+                        case 'Load Assignment':
+                        case 'Load Delivered':
+                        case 'New Load Available':
+                          iconColor = theme.accent;
+                          bgColor = isDark
+                              ? const Color(0xFF3B82F6).withValues(alpha: 0.15)
+                              : const Color(0xFFEFF6FF);
+                        case 'Payment Received':
+                        case 'Payout Scheduled':
+                          iconColor = theme.success;
+                          bgColor = isDark
+                              ? const Color(0xFF10B981).withValues(alpha: 0.15)
+                              : const Color(0xFFECFDF5);
+                        case 'Insurance Alert':
+                        case 'CDL Renewal':
+                          iconColor = theme.warning;
+                          bgColor = isDark
+                              ? const Color(0xFFF59E0B).withValues(alpha: 0.15)
+                              : const Color(0xFFFFFBEB);
+                        case 'System Update':
+                          iconColor = theme.textSecondary;
+                          bgColor = isDark
+                              ? const Color(0xFF94A3B8).withValues(alpha: 0.15)
+                              : const Color(0xFFF1F5F9);
+                        default:
+                          iconColor = theme.primary;
+                          bgColor = isDark
+                              ? const Color(0xFFCAA052).withValues(alpha: 0.15)
+                              : const Color(0xFFFEF3C7);
+                      }
 
-          return Container(
+                      return InkWell(
+                        onTap: () => _markRead(item),
+                        borderRadius: BorderRadius.circular(16),
+                        child: Container(
             margin: const EdgeInsets.only(bottom: 12),
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
@@ -182,9 +224,11 @@ class DriverNotificationsScreen extends StatelessWidget {
                 ),
               ],
             ),
-          );
-        },
-      ),
+          ),
+        );
+      },
+    ),
+  ),
     );
   }
 }

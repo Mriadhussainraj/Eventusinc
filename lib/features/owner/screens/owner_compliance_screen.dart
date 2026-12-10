@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
+import '../../../core/services/auth_api.dart';
+import '../../../core/services/portal_api.dart';
 import '../../../core/theme/theme_controller.dart';
+import '../../../core/widgets/empty_state_box.dart';
 import '../../../core/widgets/global_header.dart';
 
 class _OwnerDoc {
@@ -15,6 +18,9 @@ class _OwnerDoc {
     this.issueDate,
     this.expiryDate,
     this.daysUntilExpiry,
+    this.uploadedText,
+    this.fileName,
+    this.canRenew = false,
   });
 
   final String id;
@@ -28,6 +34,9 @@ class _OwnerDoc {
   final String? issueDate;
   final String? expiryDate;
   final String? daysUntilExpiry;
+  final String? uploadedText;
+  final String? fileName;
+  final bool canRenew;
 }
 
 class OwnerComplianceScreen extends StatefulWidget {
@@ -41,284 +50,163 @@ class OwnerComplianceScreen extends StatefulWidget {
 
 class _OwnerComplianceScreenState extends State<OwnerComplianceScreen> {
   String? _expandedDocId;
-
-  static const List<_OwnerDoc> _docs = [
-    _OwnerDoc(
-      id: '1',
-      type: 'General Liability Insurance',
-      category: 'Insurance',
-      number: 'POL-2026-4567',
-      status: 'Expiring Soon',
-      color: Color(0xFFF59E0B),
-      icon: Icons.shield_outlined,
-      provider: 'National Insurance Co.',
-      issueDate: 'Mar 15, 2025',
-      expiryDate: 'Mar 15, 2026',
-      daysUntilExpiry: '25 days',
-    ),
-    _OwnerDoc(
-      id: '2',
-      type: 'DOT Registration',
-      category: 'DOT',
-      number: 'DOT-7891234',
-      status: 'Active',
-      color: Color(0xFF10B981),
-      icon: Icons.description_outlined,
-      provider: 'Federal Motor Carrier Safety Administration',
-      issueDate: 'Jan 01, 2025',
-      expiryDate: 'Jan 01, 2027',
-      daysUntilExpiry: '317 days',
-    ),
-    _OwnerDoc(
-      id: '3',
-      type: 'Motor Carrier Authority',
-      category: 'MC Authority',
-      number: 'MC-456789',
-      status: 'Active',
-      color: Color(0xFF10B981),
-      icon: Icons.description_outlined,
-    ),
-    _OwnerDoc(
-      id: '4',
-      type: 'Cargo Insurance Policy',
-      category: 'Cargo Insurance',
-      number: 'CGO-2026-8901',
-      status: 'Active',
-      color: Color(0xFF10B981),
-      icon: Icons.shield_outlined,
-    ),
-    _OwnerDoc(
-      id: '5',
-      type: 'W-9 Form',
-      category: 'Tax Document',
-      number: 'EIN-12-3456789',
-      status: 'Active',
-      color: Color(0xFF10B981),
-      icon: Icons.description_outlined,
-    ),
-    _OwnerDoc(
-      id: '6',
-      type: 'Commercial Vehicle Registration',
-      category: 'Vehicle Registration',
-      number: 'REG-TX-5678',
-      status: 'Expired',
-      color: Color(0xFFEF4444),
-      icon: Icons.description_outlined,
-    ),
+  bool _loading = true;
+  int _activeCount = 0;
+  int _expiringCount = 0;
+  int _expiredCount = 0;
+  bool _hasActionAlert = false;
+  String _actionAlertMessage = '';
+  List<_OwnerDoc> _docs = [];
+  List<String> _docTypes = const [
+    'General Liability Insurance',
+    'DOT Registration',
+    'Motor Carrier Authority',
+    'Cargo Insurance Policy',
+    'W-9 Form',
+    'Commercial Vehicle Registration',
   ];
 
-  void _openUploadModal() {
+  @override
+  void initState() {
+    super.initState();
+    _loadCompliance();
+  }
+
+  Color _statusColor(String status) {
+    switch (status) {
+      case 'Active':
+        return const Color(0xFF10B981);
+      case 'Expiring Soon':
+        return const Color(0xFFF59E0B);
+      case 'Expired':
+        return const Color(0xFFEF4444);
+      default:
+        return const Color(0xFFD97706);
+    }
+  }
+
+  Future<void> _loadCompliance() async {
+    try {
+      final res = await PortalApi.get('/owner/compliance');
+      if (!mounted) return;
+      final stats = res['stats'] is Map
+          ? Map<String, dynamic>.from(res['stats'] as Map)
+          : const <String, dynamic>{};
+      final action = res['actionRequired'] is Map
+          ? Map<String, dynamic>.from(res['actionRequired'] as Map)
+          : const <String, dynamic>{};
+      final rawDocs = (res['documents'] as List?) ?? const [];
+      final rawTypes = (res['documentTypes'] as List?)
+              ?.map((e) => e.toString())
+              .where((e) => e.isNotEmpty)
+              .toList() ??
+          _docTypes;
+
+      setState(() {
+        _activeCount = int.tryParse('${stats['active'] ?? 0}') ?? 0;
+        _expiringCount = int.tryParse('${stats['expiring'] ?? 0}') ?? 0;
+        _expiredCount = int.tryParse('${stats['expired'] ?? 0}') ?? 0;
+        _hasActionAlert = action['hasAlert'] == true;
+        _actionAlertMessage = (action['message'] ?? '').toString();
+        if (rawTypes.isNotEmpty) _docTypes = rawTypes;
+
+        _docs = rawDocs.whereType<Map>().map((raw) {
+          final d = Map<String, dynamic>.from(raw);
+          final status = (d['status'] ?? 'Pending').toString();
+          final cat = (d['category'] ?? 'Compliance').toString();
+          final uploaded = d['uploadedAt']?.toString();
+          final actions = d['actions'] is Map
+              ? Map<String, dynamic>.from(d['actions'] as Map)
+              : const <String, dynamic>{};
+          return _OwnerDoc(
+            id: (d['docCode'] ?? d['_id'] ?? d['id'] ?? '').toString(),
+            type: (d['type'] ?? '').toString(),
+            category: cat,
+            number: (d['number'] ?? '-').toString(),
+            status: status,
+            color: _statusColor(status),
+            icon: cat.toLowerCase().contains('insurance')
+                ? Icons.shield_outlined
+                : Icons.description_outlined,
+            provider: d['provider']?.toString(),
+            issueDate: d['issueDate']?.toString(),
+            expiryDate: d['expiryDate']?.toString(),
+            daysUntilExpiry: d['daysUntilExpiry']?.toString(),
+            uploadedText: uploaded != null && uploaded.isNotEmpty
+                ? 'Uploaded ${uploaded.substring(0, uploaded.length >= 10 ? 10 : uploaded.length)}'
+                : null,
+            fileName: d['fileName']?.toString(),
+            canRenew: actions['canRenew'] == true ||
+                status == 'Expired' ||
+                status == 'Expiring Soon',
+          );
+        }).toList();
+        _loading = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  void _openUploadModal({String? initialDocType, String? replaceDocId}) {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (ctx) {
-        final theme = context.appTheme;
-        return Padding(
-          padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
-          child: Container(
-            padding: const EdgeInsets.fromLTRB(32, 20, 32, 40),
-            decoration: BoxDecoration(
-              color: theme.card,
-              borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(40),
-              ),
-            ),
-            child: SafeArea(
-              top: false,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Center(
-                    child: Container(
-                      width: 40,
-                      height: 5,
-                      margin: const EdgeInsets.only(bottom: 24),
-                      decoration: BoxDecoration(
-                        color: theme.border,
-                        borderRadius: BorderRadius.circular(3),
-                      ),
-                    ),
-                  ),
-                  Text(
-                    'Upload Document',
-                    style: TextStyle(
-                      fontSize: 24,
-                      fontWeight: FontWeight.w900,
-                      color: theme.text,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Upload a new or updated compliance document',
-                    style: TextStyle(
-                      fontSize: 15,
-                      color: theme.textSecondary,
-                    ),
-                  ),
-                  const SizedBox(height: 28),
-                  Text(
-                    'Document Type',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w800,
-                      color: theme.text,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 20,
-                      vertical: 18,
-                    ),
-                    decoration: BoxDecoration(
-                      color: theme.background,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: theme.border),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          'General Liability Insurance',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w500,
-                            color: theme.text,
-                          ),
-                        ),
-                        Icon(
-                          Icons.keyboard_arrow_down,
-                          size: 20,
-                          color: theme.textPlaceholder,
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-                  Text(
-                    'Expiry Date',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w800,
-                      color: theme.text,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Container(
-                    height: 56,
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
-                    decoration: BoxDecoration(
-                      color: theme.background,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: theme.border),
-                    ),
-                    alignment: Alignment.centerLeft,
-                    child: TextField(
-                      style: TextStyle(fontSize: 16, color: theme.text),
-                      decoration: InputDecoration(
-                        hintText: 'dd/mm/yyyy',
-                        hintStyle: TextStyle(color: theme.textPlaceholder),
-                        border: InputBorder.none,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-                  Container(
-                    height: 150,
-                    width: double.infinity,
-                    decoration: BoxDecoration(
-                      color: theme.background,
-                      borderRadius: BorderRadius.circular(24),
-                      border: Border.all(color: theme.border, width: 1.5),
-                    ),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          Icons.cloud_upload_outlined,
-                          size: 32,
-                          color: theme.textPlaceholder,
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          'Click to upload',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w800,
-                            color: theme.text,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          'PDF, JPG, PNG (max 10MB)',
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: theme.textPlaceholder,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: SizedBox(
-                          height: 60,
-                          child: OutlinedButton(
-                            style: OutlinedButton.styleFrom(
-                              side: BorderSide(color: theme.border),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(18),
-                              ),
-                            ),
-                            onPressed: () => Navigator.of(ctx).pop(),
-                            child: Text(
-                              'Cancel',
-                              style: TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w800,
-                                color: theme.textSecondary,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 16),
-                      Expanded(
-                        child: SizedBox(
-                          height: 60,
-                          child: ElevatedButton(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: theme.primary,
-                              foregroundColor: theme.white,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(18),
-                              ),
-                              elevation: 0,
-                            ),
-                            onPressed: () => Navigator.of(ctx).pop(),
-                            child: const Text(
-                              'Upload',
-                              style: TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
+      builder: (ctx) => _OwnerComplianceUploadModal(
+        docTypes: _docTypes,
+        initialDocType: initialDocType ?? _docTypes.first,
+        replaceDocId: replaceDocId,
+        onUploaded: (msg) {
+          Navigator.of(ctx).pop();
+          _loadCompliance();
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text(msg)),
+            );
+          }
+        },
+      ),
     );
+  }
+
+  Future<void> _handleDownload(_OwnerDoc doc) async {
+    try {
+      await PortalApi.getRaw('/owner/compliance/${doc.id}/download');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Downloaded ${doc.fileName ?? doc.type}'),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(e is ApiException ? e.message : 'Download failed'),
+        ),
+      );
+    }
+  }
+
+  Future<void> _handleRenew(_OwnerDoc doc) async {
+    try {
+      final res = await PortalApi.post('/owner/compliance/${doc.id}/renew', {});
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text((res['message'] ?? '${doc.type} renewed').toString()),
+        ),
+      );
+      _loadCompliance();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(e is ApiException ? e.message : 'Renew failed'),
+        ),
+      );
+    }
   }
 
   void _openPreviewModal(_OwnerDoc doc) {
@@ -367,7 +255,7 @@ class _OwnerComplianceScreenState extends State<OwnerComplianceScreen> {
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            'Uploaded Feb 10, 2026',
+                            doc.uploadedText ?? 'Status: ${doc.status}',
                             style: TextStyle(
                               fontSize: 12,
                               color: theme.textPlaceholder,
@@ -423,13 +311,11 @@ class _OwnerComplianceScreenState extends State<OwnerComplianceScreen> {
                               ),
                               const SizedBox(width: 4),
                               Text(
-                                'Pending',
+                                doc.status,
                                 style: TextStyle(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w800,
-                                  color: isDark
-                                      ? const Color(0xFFD97706)
-                                      : const Color(0xFFB45309),
+                                  color: doc.color,
                                 ),
                               ),
                             ],
@@ -502,7 +388,10 @@ class _OwnerComplianceScreenState extends State<OwnerComplianceScreen> {
                                   borderRadius: BorderRadius.circular(16),
                                 ),
                               ),
-                              onPressed: () {},
+                              onPressed: () {
+                                Navigator.of(ctx).pop();
+                                _handleDownload(doc);
+                              },
                               icon: Icon(
                                 Icons.download_outlined,
                                 size: 18,
@@ -533,7 +422,13 @@ class _OwnerComplianceScreenState extends State<OwnerComplianceScreen> {
                                 ),
                                 elevation: 0,
                               ),
-                              onPressed: () {},
+                              onPressed: () {
+                                Navigator.of(ctx).pop();
+                                _openUploadModal(
+                                  initialDocType: doc.type,
+                                  replaceDocId: doc.id,
+                                );
+                              },
                               icon: const Icon(
                                 Icons.cloud_upload_outlined,
                                 size: 18,
@@ -596,9 +491,17 @@ class _OwnerComplianceScreenState extends State<OwnerComplianceScreen> {
           children: [
             GlobalHeader(onNavigate: widget.onNavigate),
             Expanded(
-              child: ListView(
-                padding: const EdgeInsets.only(bottom: 60),
-                children: [
+              child: _loading
+                  ? Center(
+                      child: CircularProgressIndicator(color: theme.primary),
+                    )
+                  : RefreshIndicator(
+                      color: theme.primary,
+                      onRefresh: _loadCompliance,
+                      child: ListView(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        padding: const EdgeInsets.only(bottom: 60),
+                        children: [
                   Padding(
                     padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
                     child: Column(
@@ -662,7 +565,7 @@ class _OwnerComplianceScreenState extends State<OwnerComplianceScreen> {
                         Expanded(
                           child: _OwnerComplianceStat(
                             label: 'Active',
-                            count: '4',
+                            count: '$_activeCount',
                             icon: Icons.check_circle_outline,
                             color: isDark
                                 ? const Color(0xFF34D399)
@@ -673,7 +576,7 @@ class _OwnerComplianceScreenState extends State<OwnerComplianceScreen> {
                         Expanded(
                           child: _OwnerComplianceStat(
                             label: 'Expiring',
-                            count: '1',
+                            count: '$_expiringCount',
                             icon: Icons.access_time,
                             color: isDark
                                 ? const Color(0xFFFBBF24)
@@ -684,7 +587,7 @@ class _OwnerComplianceScreenState extends State<OwnerComplianceScreen> {
                         Expanded(
                           child: _OwnerComplianceStat(
                             label: 'Expired',
-                            count: '1',
+                            count: '$_expiredCount',
                             icon: Icons.error_outline,
                             color: isDark
                                 ? const Color(0xFFF87171)
@@ -696,71 +599,79 @@ class _OwnerComplianceScreenState extends State<OwnerComplianceScreen> {
                   ),
 
                   // Action Required Banner
-                  Container(
-                    margin: const EdgeInsets.fromLTRB(20, 24, 20, 12),
-                    padding: const EdgeInsets.all(20),
-                    decoration: BoxDecoration(
-                      color: isDark
-                          ? const Color(0xFFEF4444).withValues(alpha: 0.15)
-                          : const Color(0xFFFFF7F7),
-                      borderRadius: BorderRadius.circular(24),
-                      border: Border.all(
+                  if (_hasActionAlert)
+                    Container(
+                      margin: const EdgeInsets.fromLTRB(20, 24, 20, 12),
+                      padding: const EdgeInsets.all(20),
+                      decoration: BoxDecoration(
                         color: isDark
-                            ? const Color(0xFFEF4444).withValues(alpha: 0.2)
-                            : const Color(0xFFFFE4E4),
+                            ? const Color(0xFFEF4444).withValues(alpha: 0.15)
+                            : const Color(0xFFFFF7F7),
+                        borderRadius: BorderRadius.circular(24),
+                        border: Border.all(
+                          color: isDark
+                              ? const Color(0xFFEF4444).withValues(alpha: 0.2)
+                              : const Color(0xFFFFE4E4),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 56,
+                            height: 56,
+                            decoration: BoxDecoration(
+                              color: isDark
+                                  ? const Color(0xFFB91C1C)
+                                  : const Color(0xFFEF4444),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            alignment: Alignment.center,
+                            child: const Icon(
+                              Icons.error,
+                              size: 24,
+                              color: Colors.white,
+                            ),
+                          ),
+                          const SizedBox(width: 16),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Action Required',
+                                  style: TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w900,
+                                    color: theme.text,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  _actionAlertMessage,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    color: theme.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 56,
-                          height: 56,
-                          decoration: BoxDecoration(
-                            color: isDark
-                                ? const Color(0xFFB91C1C)
-                                : const Color(0xFFEF4444),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          alignment: Alignment.center,
-                          child: const Icon(
-                            Icons.error,
-                            size: 24,
-                            color: Colors.white,
-                          ),
-                        ),
-                        const SizedBox(width: 16),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Action Required',
-                                style: TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w900,
-                                  color: theme.text,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                '1 document(s) have expired and need renewal.',
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  color: theme.textSecondary,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
 
                   // Document List
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-                    child: Column(
-                      children: _docs.map((doc) {
+                    padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+                    child: _docs.isEmpty
+                        ? const EmptyStateBox(
+                            icon: Icons.verified_user_outlined,
+                            title: 'No compliance documents yet',
+                            subtitle:
+                                'Upload your carrier insurance, DOT, and authority documents to track compliance.',
+                          )
+                        : Column(
+                            children: _docs.map((doc) {
                         final expanded = _expandedDocId == doc.id;
                         return Container(
                           margin: const EdgeInsets.only(bottom: 16),
@@ -996,7 +907,7 @@ class _OwnerComplianceScreenState extends State<OwnerComplianceScreen> {
                                                     BorderRadius.circular(14),
                                               ),
                                             ),
-                                            onPressed: () {},
+                                            onPressed: () => _handleDownload(doc),
                                             icon: Icon(
                                               Icons.download_outlined,
                                               size: 18,
@@ -1026,7 +937,7 @@ class _OwnerComplianceScreenState extends State<OwnerComplianceScreen> {
                                               ),
                                               elevation: 0,
                                             ),
-                                            onPressed: _openUploadModal,
+                                            onPressed: () => _handleRenew(doc),
                                             icon: const Icon(
                                               Icons.refresh,
                                               size: 18,
@@ -1134,8 +1045,414 @@ class _OwnerComplianceScreenState extends State<OwnerComplianceScreen> {
                   ),
                 ],
               ),
+              ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _OwnerComplianceUploadModal extends StatefulWidget {
+  const _OwnerComplianceUploadModal({
+    required this.docTypes,
+    required this.initialDocType,
+    this.replaceDocId,
+    required this.onUploaded,
+  });
+
+  final List<String> docTypes;
+  final String initialDocType;
+  final String? replaceDocId;
+  final ValueChanged<String> onUploaded;
+
+  @override
+  State<_OwnerComplianceUploadModal> createState() =>
+      _OwnerComplianceUploadModalState();
+}
+
+class _OwnerComplianceUploadModalState
+    extends State<_OwnerComplianceUploadModal> {
+  final TextEditingController _expiryController = TextEditingController();
+  late String _selectedType;
+  bool _showTypeDropdown = false;
+  String? _selectedFileName;
+  bool _submitting = false;
+  String? _errorText;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedType = widget.initialDocType;
+  }
+
+  @override
+  void dispose() {
+    _expiryController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickFileMeta() async {
+    final slug = _selectedType
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9]+'), '_')
+        .replaceAll(RegExp(r'^_+|_+$'), '');
+    final ctrl = TextEditingController(text: _selectedFileName ?? '$slug.pdf');
+    final chosen = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Attach Document File'),
+        content: TextField(
+          controller: ctrl,
+          decoration: const InputDecoration(
+            labelText: 'File Name',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
+            child: const Text('Attach'),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (chosen != null && chosen.isNotEmpty && mounted) {
+      setState(() => _selectedFileName = chosen);
+    }
+  }
+
+  Future<void> _submit() async {
+    final fileName = _selectedFileName;
+    if (fileName == null || fileName.isEmpty) {
+      setState(() => _errorText = 'Please attach a document file first.');
+      return;
+    }
+    setState(() {
+      _submitting = true;
+      _errorText = null;
+    });
+    final lower = fileName.toLowerCase();
+    final mime = lower.endsWith('.png')
+        ? 'image/png'
+        : (lower.endsWith('.jpg') || lower.endsWith('.jpeg'))
+            ? 'image/jpeg'
+            : 'application/pdf';
+    try {
+      final endpoint = widget.replaceDocId != null
+          ? '/owner/compliance/${widget.replaceDocId}/replace'
+          : '/owner/compliance/upload';
+      final res = await PortalApi.post(endpoint, {
+        'documentType': _selectedType,
+        'expiryDate': _expiryController.text.trim(),
+        'fileName': fileName,
+        'fileSize': '124.00 KB',
+        'mimeType': mime,
+      });
+      if (!mounted) return;
+      widget.onUploaded(
+        (res['message'] ?? 'Document uploaded successfully').toString(),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _submitting = false;
+        _errorText = e is ApiException ? e.message : 'Upload failed';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = context.appTheme;
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(32, 20, 32, 40),
+        decoration: BoxDecoration(
+          color: theme.card,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(40)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 5,
+                    margin: const EdgeInsets.only(bottom: 24),
+                    decoration: BoxDecoration(
+                      color: theme.border,
+                      borderRadius: BorderRadius.circular(3),
+                    ),
+                  ),
+                ),
+                Text(
+                  widget.replaceDocId != null
+                      ? 'Replace Document'
+                      : 'Upload Document',
+                  style: TextStyle(
+                    fontSize: 24,
+                    fontWeight: FontWeight.w900,
+                    color: theme.text,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Upload a new or updated compliance document',
+                  style: TextStyle(fontSize: 15, color: theme.textSecondary),
+                ),
+                const SizedBox(height: 20),
+                if (_errorText != null)
+                  Container(
+                    width: double.infinity,
+                    margin: const EdgeInsets.only(bottom: 16),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: theme.danger.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(
+                      _errorText!,
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: theme.danger,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                Text(
+                  'Document Type',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                    color: theme.text,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                GestureDetector(
+                  onTap: widget.replaceDocId != null
+                      ? null
+                      : () => setState(
+                            () => _showTypeDropdown = !_showTypeDropdown,
+                          ),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 18,
+                    ),
+                    decoration: BoxDecoration(
+                      color: theme.background,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: theme.border),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            _selectedType,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w500,
+                              color: theme.text,
+                            ),
+                          ),
+                        ),
+                        Icon(
+                          _showTypeDropdown
+                              ? Icons.keyboard_arrow_up
+                              : Icons.keyboard_arrow_down,
+                          size: 20,
+                          color: theme.textPlaceholder,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                if (_showTypeDropdown)
+                  Container(
+                    margin: const EdgeInsets.only(top: 8),
+                    constraints: const BoxConstraints(maxHeight: 180),
+                    decoration: BoxDecoration(
+                      color: theme.background,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: theme.border),
+                    ),
+                    child: ListView(
+                      shrinkWrap: true,
+                      children: widget.docTypes
+                          .map(
+                            (t) => ListTile(
+                              title: Text(
+                                t,
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  color: theme.text,
+                                  fontWeight: t == _selectedType
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
+                                ),
+                              ),
+                              trailing: t == _selectedType
+                                  ? Icon(Icons.check, color: theme.primary)
+                                  : null,
+                              onTap: () => setState(() {
+                                _selectedType = t;
+                                _showTypeDropdown = false;
+                              }),
+                            ),
+                          )
+                          .toList(),
+                    ),
+                  ),
+                const SizedBox(height: 24),
+                Text(
+                  'Expiry Date',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                    color: theme.text,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Container(
+                  height: 56,
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  decoration: BoxDecoration(
+                    color: theme.background,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: theme.border),
+                  ),
+                  alignment: Alignment.centerLeft,
+                  child: TextField(
+                    controller: _expiryController,
+                    style: TextStyle(fontSize: 16, color: theme.text),
+                    decoration: InputDecoration(
+                      hintText: 'dd/mm/yyyy',
+                      hintStyle: TextStyle(color: theme.textPlaceholder),
+                      border: InputBorder.none,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 24),
+                GestureDetector(
+                  onTap: _pickFileMeta,
+                  child: Container(
+                    height: 150,
+                    width: double.infinity,
+                    decoration: BoxDecoration(
+                      color: theme.background,
+                      borderRadius: BorderRadius.circular(24),
+                      border: Border.all(
+                        color: _selectedFileName != null
+                            ? theme.primary
+                            : theme.border,
+                        width: 1.5,
+                      ),
+                    ),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          _selectedFileName != null
+                              ? Icons.check_circle_outline
+                              : Icons.cloud_upload_outlined,
+                          size: 32,
+                          color: _selectedFileName != null
+                              ? theme.primary
+                              : theme.textPlaceholder,
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          _selectedFileName ?? 'Click to upload',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                            color: theme.text,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          _selectedFileName != null
+                              ? 'Tap to change selected file'
+                              : 'PDF, JPG, PNG (max 10MB)',
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: theme.textPlaceholder,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 24),
+                Row(
+                  children: [
+                    Expanded(
+                      child: SizedBox(
+                        height: 60,
+                        child: OutlinedButton(
+                          style: OutlinedButton.styleFrom(
+                            side: BorderSide(color: theme.border),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(18),
+                            ),
+                          ),
+                          onPressed: _submitting
+                              ? null
+                              : () => Navigator.of(context).pop(),
+                          child: Text(
+                            'Cancel',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                              color: theme.textSecondary,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: SizedBox(
+                        height: 60,
+                        child: ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: theme.primary,
+                            foregroundColor: theme.white,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(18),
+                            ),
+                            elevation: 0,
+                          ),
+                          onPressed: _submitting ? null : _submit,
+                          child: Text(
+                            _submitting ? 'Uploading...' : 'Upload',
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );

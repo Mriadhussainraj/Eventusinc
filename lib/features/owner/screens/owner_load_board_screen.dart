@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
+import '../../../core/services/auth_api.dart';
+import '../../../core/services/portal_api.dart';
 import '../../../core/theme/theme_controller.dart';
+import '../../../core/widgets/empty_state_box.dart';
 import '../../../core/widgets/global_header.dart';
 import '../models/owner_mock_data.dart';
 
@@ -21,50 +24,131 @@ class _OwnerLoadBoardScreenState extends State<OwnerLoadBoardScreen> {
   String _activeTab = 'All Loads';
   bool _showFilters = false;
   bool _isMapView = false;
+  bool _loading = true;
+  String? _errorMessage;
+
   final TextEditingController _searchController = TextEditingController();
+  final TextEditingController _minRateController = TextEditingController();
+  final TextEditingController _maxRateController = TextEditingController();
+  final TextEditingController _maxDistController = TextEditingController();
+  String _selectedEquipment = 'All Types';
+  String _selectedState = 'All States';
 
-  static const List<({String id, String loadId, String origin, String destination, String price, String distance, String match})>
-      _aiLoads = [
-    (
-      id: '1',
-      loadId: '#LD-003',
-      origin: 'Los Angeles, CA',
-      destination: 'Salt Lake City, UT',
-      price: r'$2,890',
-      distance: '1133 mi',
-      match: '95% Match',
-    ),
-    (
-      id: '2',
-      loadId: '#LD-005',
-      origin: 'Atlanta, GA',
-      destination: 'Miami, FL',
-      price: r'$1,680',
-      distance: '667 mi',
-      match: '95% Match',
-    ),
-    (
-      id: '3',
-      loadId: '#LD-004',
-      origin: 'Chicago, IL',
-      destination: 'Nashville, TN',
-      price: r'$1,450',
-      distance: '491 mi',
-      match: '89% Match',
-    ),
+  List<OwnerLoadModel> _loads = [];
+  List<
+      ({
+        String id,
+        String loadId,
+        String origin,
+        String destination,
+        String price,
+        String distance,
+        String match,
+      })> _aiLoads = [];
+  Map<String, int> _tabCounts = const {
+    'All Loads': 0,
+    'Available': 0,
+    'Assigned': 0,
+    'In Transit': 0,
+    'Delivered': 0,
+  };
+  List<String> _equipmentOptions = const [
+    'All Types',
+    'Dry Van',
+    'Refrigerated',
+    'Flatbed',
+    'Step Deck',
+    'Lowboy',
+    'Tanker',
+    'Box Truck',
   ];
+  List<String> _stateOptions = const ['All States'];
 
-  static const List<({String label, String count})> _tabs = [
-    (label: 'All Loads', count: '8'),
-    (label: 'Available', count: '3'),
-    (label: 'Assigned', count: '1'),
-    (label: 'In Transit', count: '1'),
-    (label: 'Delivered', count: '2'),
-  ];
+  @override
+  void initState() {
+    super.initState();
+    _loadBoard();
+  }
+
+  Future<void> _loadBoard() async {
+    try {
+      final res = await PortalApi.get('/owner/loads');
+      if (!mounted) return;
+      final rawLoads = (res['loads'] as List?) ?? const [];
+      final rawAi = (res['aiRecommendedLoads'] as List?) ?? const [];
+      final rawCounts = res['tabCounts'] is Map
+          ? Map<String, dynamic>.from(res['tabCounts'] as Map)
+          : const <String, dynamic>{};
+      final rawFilterOpts = res['filterOptions'] is Map
+          ? Map<String, dynamic>.from(res['filterOptions'] as Map)
+          : const <String, dynamic>{};
+
+      final equipList = (rawFilterOpts['equipmentTypes'] as List?)
+              ?.map((e) => e.toString())
+              .where((e) => e.isNotEmpty)
+              .toList() ??
+          const [
+            'Dry Van',
+            'Refrigerated',
+            'Flatbed',
+            'Step Deck',
+            'Lowboy',
+            'Tanker',
+            'Box Truck',
+          ];
+      final statesList = (rawFilterOpts['pickupStates'] as List?)
+              ?.map((e) => e.toString())
+              .where((e) => e.isNotEmpty)
+              .toList() ??
+          const <String>[];
+
+      setState(() {
+        _loads = rawLoads
+            .whereType<Map>()
+            .map((l) => OwnerLoadModel.fromJson(Map<String, dynamic>.from(l)))
+            .toList();
+        _aiLoads = rawAi.whereType<Map>().map((item) {
+          final m = Map<String, dynamic>.from(item);
+          return (
+            id: (m['_id'] ?? m['id'] ?? '').toString(),
+            loadId: (m['loadId'] ?? '').toString(),
+            origin: (m['origin'] ?? '').toString(),
+            destination: (m['destination'] ?? '').toString(),
+            price: (m['totalRate'] ?? m['price'] ?? r'$0').toString(),
+            distance: (m['distance'] ?? '-').toString(),
+            match: (m['matchScore'] ?? m['match'] ?? '90% Match').toString(),
+          );
+        }).toList();
+        _tabCounts = {
+          'All Loads': int.tryParse('${rawCounts['allLoads'] ?? _loads.length}') ??
+              _loads.length,
+          'Available': int.tryParse('${rawCounts['available'] ?? 0}') ?? 0,
+          'Assigned': int.tryParse('${rawCounts['assigned'] ?? 0}') ?? 0,
+          'In Transit': int.tryParse('${rawCounts['inTransit'] ?? 0}') ?? 0,
+          'Delivered': int.tryParse('${rawCounts['delivered'] ?? 0}') ?? 0,
+        };
+        _equipmentOptions = ['All Types', ...equipList];
+        _stateOptions = ['All States', ...statesList];
+        _loading = false;
+        _errorMessage = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _errorMessage = e is ApiException
+            ? e.message
+            : 'Unable to load board. Pull to retry.';
+      });
+    }
+  }
 
   @override
   void dispose() {
     _searchController.dispose();
+    _minRateController.dispose();
+    _maxRateController.dispose();
+    _maxDistController.dispose();
     super.dispose();
   }
 
@@ -111,16 +195,59 @@ class _OwnerLoadBoardScreenState extends State<OwnerLoadBoardScreen> {
     final theme = context.appTheme;
     final isDark = context.isDarkTheme;
     final query = _searchController.text.trim().toLowerCase();
+    final minRate = double.tryParse(_minRateController.text.trim());
+    final maxRate = double.tryParse(_maxRateController.text.trim());
+    final maxDist = double.tryParse(_maxDistController.text.trim());
 
-    final filteredLoads = ownerMockLoads.where((load) {
+    final filteredLoads = _loads.where((load) {
       final matchesTab =
           _activeTab == 'All Loads' || load.status == _activeTab;
       final matchesQuery = query.isEmpty ||
           load.loadId.toLowerCase().contains(query) ||
           load.origin.toLowerCase().contains(query) ||
           load.destination.toLowerCase().contains(query);
-      return matchesTab && matchesQuery;
+      if (!matchesTab || !matchesQuery) return false;
+
+      if (_selectedEquipment != 'All Types') {
+        final eA = load.equipment.toLowerCase();
+        final eB = _selectedEquipment.toLowerCase();
+        final matchReefer = (eA == 'reefer' || eA == 'refrigerated') &&
+            (eB == 'reefer' || eB == 'refrigerated');
+        if (!matchReefer && eA != eB) return false;
+      }
+
+      if (_selectedState != 'All States' &&
+          !load.origin.toLowerCase().contains(_selectedState.toLowerCase())) {
+        return false;
+      }
+
+      if (minRate != null || maxRate != null) {
+        final rateVal = double.tryParse(
+              load.totalRate.replaceAll(RegExp(r'[^0-9.]'), ''),
+            ) ??
+            0;
+        if (minRate != null && rateVal < minRate) return false;
+        if (maxRate != null && rateVal > maxRate) return false;
+      }
+
+      if (maxDist != null) {
+        final distVal = double.tryParse(
+              load.distance.replaceAll(RegExp(r'[^0-9.]'), ''),
+            ) ??
+            0;
+        if (distVal > maxDist) return false;
+      }
+
+      return true;
     }).toList();
+
+    final tabs = [
+      (label: 'All Loads', count: '${_tabCounts['All Loads'] ?? _loads.length}'),
+      (label: 'Available', count: '${_tabCounts['Available'] ?? 0}'),
+      (label: 'Assigned', count: '${_tabCounts['Assigned'] ?? 0}'),
+      (label: 'In Transit', count: '${_tabCounts['In Transit'] ?? 0}'),
+      (label: 'Delivered', count: '${_tabCounts['Delivered'] ?? 0}'),
+    ];
 
     return Scaffold(
       backgroundColor: theme.background,
@@ -130,9 +257,13 @@ class _OwnerLoadBoardScreenState extends State<OwnerLoadBoardScreen> {
           children: [
             GlobalHeader(onNavigate: widget.onNavigate),
             Expanded(
-              child: ListView(
-                padding: const EdgeInsets.only(bottom: 40),
-                children: [
+              child: RefreshIndicator(
+                color: theme.primary,
+                onRefresh: _loadBoard,
+                child: ListView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.only(bottom: 40),
+                  children: [
                   // Page Header
                   Padding(
                     padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
@@ -152,7 +283,7 @@ class _OwnerLoadBoardScreenState extends State<OwnerLoadBoardScreen> {
                             ),
                             const SizedBox(height: 4),
                             Text(
-                              '${filteredLoads.length} loads found',
+                              '${filteredLoads.length} ${filteredLoads.length == 1 ? 'load' : 'loads'} found',
                               style: TextStyle(
                                 fontSize: 13,
                                 color: theme.textSecondary,
@@ -182,7 +313,8 @@ class _OwnerLoadBoardScreenState extends State<OwnerLoadBoardScreen> {
                   // AI Recommended Loads Section (Available tab only)
                   if (_activeTab == 'Available' &&
                       !_showFilters &&
-                      !_isMapView)
+                      !_isMapView &&
+                      _aiLoads.isNotEmpty)
                     Container(
                       margin: const EdgeInsets.fromLTRB(20, 20, 20, 0),
                       padding: const EdgeInsets.all(16),
@@ -500,21 +632,38 @@ class _OwnerLoadBoardScreenState extends State<OwnerLoadBoardScreen> {
                             ],
                           ),
                           const SizedBox(height: 20),
-                          _FilterTextField(label: r'Min Rate ($)', hint: '0'),
                           _FilterTextField(
-                              label: r'Max Rate ($)', hint: '10000'),
+                            label: r'Min Rate ($)',
+                            hint: '0',
+                            controller: _minRateController,
+                            onChanged: (_) => setState(() {}),
+                          ),
+                          _FilterTextField(
+                            label: r'Max Rate ($)',
+                            hint: '10000',
+                            controller: _maxRateController,
+                            onChanged: (_) => setState(() {}),
+                          ),
                           _FilterTextField(
                             label: 'Max Distance (mi)',
                             hint: '1000',
+                            controller: _maxDistController,
+                            onChanged: (_) => setState(() {}),
                           ),
-                          const _FilterDropdownField(
+                          _FilterDropdownField(
                             label: 'Equipment Type',
-                            value: 'All Types',
+                            value: _selectedEquipment,
+                            options: _equipmentOptions,
+                            onSelected: (v) =>
+                                setState(() => _selectedEquipment = v),
                           ),
-                          const _FilterDropdownField(
+                          _FilterDropdownField(
                             label: 'Pickup State',
-                            value: 'All States',
+                            value: _selectedState,
+                            options: _stateOptions,
                             isLast: true,
+                            onSelected: (v) =>
+                                setState(() => _selectedState = v),
                           ),
                         ],
                       ),
@@ -526,10 +675,10 @@ class _OwnerLoadBoardScreenState extends State<OwnerLoadBoardScreen> {
                     child: ListView.separated(
                       padding: const EdgeInsets.fromLTRB(20, 20, 20, 20),
                       scrollDirection: Axis.horizontal,
-                      itemCount: _tabs.length,
+                      itemCount: tabs.length,
                       separatorBuilder: (_, _) => const SizedBox(width: 8),
                       itemBuilder: (_, idx) {
-                        final tab = _tabs[idx];
+                        final tab = tabs[idx];
                         final active = _activeTab == tab.label;
                         return GestureDetector(
                           onTap: () => setState(() => _activeTab = tab.label),
@@ -585,11 +734,37 @@ class _OwnerLoadBoardScreenState extends State<OwnerLoadBoardScreen> {
                   ),
 
                   // Content (List or Map)
-                  if (!_isMapView)
+                  if (_loading)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 48),
+                      child: Center(
+                        child: CircularProgressIndicator(color: theme.primary),
+                      ),
+                    )
+                  else if (_errorMessage != null)
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 20),
-                      child: Column(
-                        children: filteredLoads.map((item) {
+                      child: EmptyStateBox(
+                        icon: Icons.cloud_off_outlined,
+                        title: 'Unable to load board',
+                        subtitle: _errorMessage,
+                      ),
+                    )
+                  else if (!_isMapView)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      child: filteredLoads.isEmpty
+                          ? EmptyStateBox(
+                              icon: Icons.inventory_2_outlined,
+                              title: _loads.isEmpty
+                                  ? 'No loads posted yet'
+                                  : 'No matching loads',
+                              subtitle: _loads.isEmpty
+                                  ? 'Available and assigned loads will appear here.'
+                                  : 'Try adjusting your search or filters.',
+                            )
+                          : Column(
+                              children: filteredLoads.map((item) {
                           final s = _statusColors(item.status, isDark);
                           return Container(
                             margin: const EdgeInsets.only(bottom: 16),
@@ -885,7 +1060,8 @@ class _OwnerLoadBoardScreenState extends State<OwnerLoadBoardScreen> {
                                           ),
                                         ),
                                       ),
-                                      if (item.matchScore != null) ...[
+                                      if (item.status == 'Available' ||
+                                          item.status == 'Pending') ...[
                                         const SizedBox(height: 12),
                                         SizedBox(
                                           width: double.infinity,
@@ -1030,10 +1206,14 @@ class _OwnerLoadBoardScreenState extends State<OwnerLoadBoardScreen> {
                                 final numVal =
                                     int.tryParse(load.loadId.split('-').last) ??
                                         1;
-                                final top = constraints.maxHeight *
-                                    ((20 + (numVal * 9) % 60) / 100);
-                                final left = constraints.maxWidth *
-                                    ((15 + (numVal * 13) % 75) / 100);
+                                final xPct = load.xPercent != 40.0
+                                    ? load.xPercent.clamp(10.0, 85.0)
+                                    : (15 + (numVal * 13) % 75).toDouble();
+                                final yPct = load.yPercent != 40.0
+                                    ? load.yPercent.clamp(12.0, 78.0)
+                                    : (20 + (numVal * 9) % 60).toDouble();
+                                final top = constraints.maxHeight * (yPct / 100);
+                                final left = constraints.maxWidth * (xPct / 100);
                                 return Positioned(
                                   top: top,
                                   left: left,
@@ -1079,6 +1259,20 @@ class _OwnerLoadBoardScreenState extends State<OwnerLoadBoardScreen> {
                                   ],
                                 ),
                               ),
+                              if (filteredLoads.isEmpty)
+                                Center(
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 24,
+                                    ),
+                                    child: EmptyStateBox(
+                                      icon: Icons.location_off_outlined,
+                                      title: 'No loads on map',
+                                      subtitle:
+                                          'Loads will appear as pins once posted.',
+                                    ),
+                                  ),
+                                ),
                               Positioned(
                                 bottom: 20,
                                 left: 20,
@@ -1140,6 +1334,7 @@ class _OwnerLoadBoardScreenState extends State<OwnerLoadBoardScreen> {
                       ),
                     ),
                 ],
+              ),
               ),
             ),
           ],
@@ -1272,10 +1467,17 @@ class _LoadAttrTile extends StatelessWidget {
 }
 
 class _FilterTextField extends StatelessWidget {
-  const _FilterTextField({required this.label, required this.hint});
+  const _FilterTextField({
+    required this.label,
+    required this.hint,
+    this.controller,
+    this.onChanged,
+  });
 
   final String label;
   final String hint;
+  final TextEditingController? controller;
+  final ValueChanged<String>? onChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -1297,6 +1499,9 @@ class _FilterTextField extends StatelessWidget {
           SizedBox(
             height: 44,
             child: TextField(
+              controller: controller,
+              keyboardType: TextInputType.number,
+              onChanged: onChanged,
               style: TextStyle(fontSize: 14, color: theme.text),
               decoration: InputDecoration(
                 hintText: hint,
@@ -1325,11 +1530,15 @@ class _FilterDropdownField extends StatelessWidget {
   const _FilterDropdownField({
     required this.label,
     required this.value,
+    this.options = const [],
+    this.onSelected,
     this.isLast = false,
   });
 
   final String label;
   final String value;
+  final List<String> options;
+  final ValueChanged<String>? onSelected;
   final bool isLast;
 
   @override
@@ -1349,27 +1558,74 @@ class _FilterDropdownField extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 6),
-          Container(
-            height: 44,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            decoration: BoxDecoration(
-              color: theme.card,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: theme.border),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  value,
-                  style: TextStyle(fontSize: 14, color: theme.text),
-                ),
-                Icon(
-                  Icons.keyboard_arrow_down,
-                  size: 16,
-                  color: theme.textSecondary,
-                ),
-              ],
+          GestureDetector(
+            onTap: options.isEmpty || onSelected == null
+                ? null
+                : () {
+                    showModalBottomSheet<void>(
+                      context: context,
+                      backgroundColor: Colors.transparent,
+                      builder: (ctx) => Container(
+                        padding: const EdgeInsets.symmetric(vertical: 16),
+                        decoration: BoxDecoration(
+                          color: theme.card,
+                          borderRadius: const BorderRadius.vertical(
+                            top: Radius.circular(20),
+                          ),
+                        ),
+                        child: SafeArea(
+                          top: false,
+                          child: ListView(
+                            shrinkWrap: true,
+                            children: options
+                                .map(
+                                  (opt) => ListTile(
+                                    title: Text(
+                                      opt,
+                                      style: TextStyle(
+                                        color: theme.text,
+                                        fontWeight: opt == value
+                                            ? FontWeight.w700
+                                            : FontWeight.w500,
+                                      ),
+                                    ),
+                                    trailing: opt == value
+                                        ? Icon(Icons.check, color: theme.primary)
+                                        : null,
+                                    onTap: () {
+                                      Navigator.of(ctx).pop();
+                                      onSelected!(opt);
+                                    },
+                                  ),
+                                )
+                                .toList(),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+            child: Container(
+              height: 44,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              decoration: BoxDecoration(
+                color: theme.card,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: theme.border),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    value,
+                    style: TextStyle(fontSize: 14, color: theme.text),
+                  ),
+                  Icon(
+                    Icons.keyboard_arrow_down,
+                    size: 16,
+                    color: theme.textSecondary,
+                  ),
+                ],
+              ),
             ),
           ),
         ],

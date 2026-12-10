@@ -90,11 +90,11 @@ class DrawerMenu extends StatelessWidget {
     final user = context.auth.user;
     final displayName = (user?['name']?.toString().isNotEmpty ?? false)
         ? user!['name'].toString()
-        : 'Numan Zafar';
+        : 'User';
     final displayEmail = (user?['email']?.toString().isNotEmpty ?? false)
         ? user!['email'].toString()
-        : 'numan@eventus.com';
-    final initial = displayName.isNotEmpty ? displayName[0].toUpperCase() : 'N';
+        : '';
+    final initial = displayName.isNotEmpty ? displayName[0].toUpperCase() : 'U';
 
     return Drawer(
       width: width,

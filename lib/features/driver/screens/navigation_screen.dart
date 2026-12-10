@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
+import '../../../core/services/portal_api.dart';
 import '../../../core/theme/theme_controller.dart';
 
 class NavigationScreen extends StatefulWidget {
-  const NavigationScreen({super.key});
+  const NavigationScreen({super.key, this.loadId});
+
+  final String? loadId;
 
   @override
   State<NavigationScreen> createState() => _NavigationScreenState();
@@ -10,6 +13,65 @@ class NavigationScreen extends StatefulWidget {
 
 class _NavigationScreenState extends State<NavigationScreen> {
   double _zoom = 1.0;
+  String _eta = '-';
+  String _distance = '-';
+  String _status = 'Waiting';
+  String _origin = 'Origin';
+  String _destination = 'Destination';
+
+  @override
+  void initState() {
+    super.initState();
+    _loadNavigation();
+  }
+
+  Future<void> _loadNavigation() async {
+    final lid = widget.loadId;
+    if (lid == null || lid.isEmpty) return;
+    try {
+      final res = await PortalApi.get('/driver/loads/$lid/navigation');
+      if (!mounted) return;
+      final nav = res['navigation'] is Map ? res['navigation'] as Map : res;
+      setState(() {
+        _eta = (nav['estimatedTime'] ?? res['eta'] ?? '-').toString();
+        _distance = (nav['distance'] ?? res['distance'] ?? '-').toString();
+        _status = (nav['status'] ?? res['status'] ?? 'In Transit').toString();
+        _origin = (nav['origin'] ?? res['origin'] ?? 'Origin').toString();
+        _destination = (nav['destination'] ?? res['destination'] ?? 'Destination').toString();
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _triggerEmergency() async {
+    final lid = widget.loadId;
+    if (lid != null && lid.isNotEmpty) {
+      try {
+        await PortalApi.post('/driver/loads/$lid/emergency', {
+          'message': 'Emergency assistance requested by driver',
+        });
+      } catch (_) {}
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Emergency dispatch alerted')),
+    );
+  }
+
+  Future<void> _triggerReroute() async {
+    final lid = widget.loadId;
+    if (lid != null && lid.isNotEmpty) {
+      try {
+        final res = await PortalApi.post('/driver/loads/$lid/reroute', {});
+        if (mounted && res['eta'] != null) {
+          setState(() => _eta = res['eta'].toString());
+        }
+      } catch (_) {}
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Recalculating optimal route...')),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -78,7 +140,7 @@ class _NavigationScreenState extends State<NavigationScreen> {
                                 ],
                               ),
                               child: Text(
-                                'Dallas, TX',
+                                _origin,
                                 style: TextStyle(
                                   fontSize: 13,
                                   fontWeight: FontWeight.bold,
@@ -244,7 +306,7 @@ class _NavigationScreenState extends State<NavigationScreen> {
                                             ),
                                           ),
                                           Text(
-                                            '3h 45m',
+                                            _eta,
                                             style: TextStyle(
                                               fontSize: 22,
                                               fontWeight: FontWeight.bold,
@@ -268,7 +330,7 @@ class _NavigationScreenState extends State<NavigationScreen> {
                                     ),
                                   ),
                                   Text(
-                                    '167 mi',
+                                    _distance,
                                     style: TextStyle(
                                       fontSize: 20,
                                       fontWeight: FontWeight.bold,
@@ -388,7 +450,7 @@ class _NavigationScreenState extends State<NavigationScreen> {
                             ),
                           ),
                           Text(
-                            'In Transit',
+                            _status,
                             style: TextStyle(
                               fontSize: 20,
                               fontWeight: FontWeight.bold,
@@ -415,7 +477,7 @@ class _NavigationScreenState extends State<NavigationScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Dallas, TX',
+                            _origin,
                             style: TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.bold,
@@ -454,7 +516,7 @@ class _NavigationScreenState extends State<NavigationScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Houston, TX',
+                            _destination,
                             style: TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.bold,
@@ -487,13 +549,7 @@ class _NavigationScreenState extends State<NavigationScreen> {
                               ),
                               elevation: 0,
                             ),
-                            onPressed: () {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text('Emergency dispatch alerted'),
-                                ),
-                              );
-                            },
+                            onPressed: _triggerEmergency,
                             icon: const Icon(Icons.call_outlined, size: 22),
                             label: const Text(
                               'Emergency',
@@ -518,13 +574,7 @@ class _NavigationScreenState extends State<NavigationScreen> {
                               ),
                               elevation: 0,
                             ),
-                            onPressed: () {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text('Recalculating optimal route...'),
-                                ),
-                              );
-                            },
+                            onPressed: _triggerReroute,
                             icon: const Icon(
                               Icons.navigation_outlined,
                               size: 22,

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../auth/auth_controller.dart';
+import '../services/portal_api.dart';
 import '../theme/theme_controller.dart';
 
 class GlobalHeader extends StatefulWidget {
@@ -117,7 +118,7 @@ class _GlobalHeaderState extends State<GlobalHeader> {
     final iconBg = isDark ? theme.background : const Color(0xFFF8FAFC);
     final userName = (context.auth.user?['name']?.toString().isNotEmpty ?? false)
         ? context.auth.user!['name'].toString().split(' ').first
-        : 'Numan';
+        : 'User';
     final initial = userName.isNotEmpty ? userName[0].toUpperCase() : 'N';
 
     return Container(
@@ -198,22 +199,28 @@ class _GlobalHeaderState extends State<GlobalHeader> {
           ),
           Row(
             children: [
-              _HeaderBadgeButton(
-                icon: Icons.chat_bubble_outline,
-                badgeText: '3',
-                backgroundColor: iconBg,
-                iconColor: theme.textSecondary,
-                borderColor: theme.card,
-                onTap: () => widget.onNavigate?.call('OwnerMessages'),
+              ValueListenableBuilder<int>(
+                valueListenable: PortalApi.ownerUnreadMessages,
+                builder: (_, count, _) => _HeaderBadgeButton(
+                  icon: Icons.chat_bubble_outline,
+                  badgeText: count > 0 ? '$count' : '',
+                  backgroundColor: iconBg,
+                  iconColor: theme.textSecondary,
+                  borderColor: theme.card,
+                  onTap: () => widget.onNavigate?.call('OwnerMessages'),
+                ),
               ),
               const SizedBox(width: 10),
-              _HeaderBadgeButton(
-                icon: Icons.notifications_outlined,
-                badgeText: '2',
-                backgroundColor: iconBg,
-                iconColor: theme.textSecondary,
-                borderColor: theme.card,
-                onTap: () => widget.onNavigate?.call('OwnerNotifications'),
+              ValueListenableBuilder<int>(
+                valueListenable: PortalApi.ownerUnreadNotifications,
+                builder: (_, count, _) => _HeaderBadgeButton(
+                  icon: Icons.notifications_outlined,
+                  badgeText: count > 0 ? '$count' : '',
+                  backgroundColor: iconBg,
+                  iconColor: theme.textSecondary,
+                  borderColor: theme.card,
+                  onTap: () => widget.onNavigate?.call('OwnerNotifications'),
+                ),
               ),
               const SizedBox(width: 10),
               InkWell(
@@ -301,28 +308,29 @@ class _HeaderBadgeButton extends StatelessWidget {
             alignment: Alignment.center,
             child: Icon(icon, size: 22, color: iconColor),
           ),
-          Positioned(
-            top: 4,
-            right: 4,
-            child: Container(
-              constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
-              padding: const EdgeInsets.symmetric(horizontal: 4),
-              decoration: BoxDecoration(
-                color: const Color(0xFFEF4444),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: borderColor, width: 2),
-              ),
-              alignment: Alignment.center,
-              child: Text(
-                badgeText,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 10,
-                  fontWeight: FontWeight.bold,
+          if (badgeText.isNotEmpty)
+            Positioned(
+              top: 4,
+              right: 4,
+              child: Container(
+                constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEF4444),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: borderColor, width: 2),
+                ),
+                alignment: Alignment.center,
+                child: Text(
+                  badgeText,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 10,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ),
             ),
-          ),
         ],
       ),
     );

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import '../../../core/services/portal_api.dart';
 import '../../../core/theme/theme_controller.dart';
+import '../../../core/widgets/empty_state_box.dart';
 import '../../../core/widgets/global_header.dart';
 
 class OwnerConversationItem {
@@ -36,49 +38,45 @@ class OwnerMessagesScreen extends StatefulWidget {
 
 class _OwnerMessagesScreenState extends State<OwnerMessagesScreen> {
   final TextEditingController _searchController = TextEditingController();
+  List<OwnerConversationItem> _conversations = [];
+  bool _loading = true;
 
-  static const List<OwnerConversationItem> _conversations = [
-    OwnerConversationItem(
-      id: '1',
-      name: 'Marcus Johnson',
-      initials: 'MJ',
-      lastMessage: 'Just passed Lubbock, ETA 2 hours to Denver',
-      time: '10 min ago',
-      unreadCount: 2,
-    ),
-    OwnerConversationItem(
-      id: '2',
-      name: 'David Kim',
-      initials: 'DK',
-      lastMessage: 'Loading completed at Houston warehouse',
-      time: '25 min ago',
-      unreadCount: 1,
-    ),
-    OwnerConversationItem(
-      id: '3',
-      name: 'Carlos Rivera',
-      initials: 'CR',
-      lastMessage: 'Ready for next assignment',
-      time: '1 hour ago',
-      unreadCount: 0,
-    ),
-    OwnerConversationItem(
-      id: '4',
-      name: 'James Wilson',
-      initials: 'JW',
-      lastMessage: 'Taking mandatory rest break',
-      time: '2 hours ago',
-      unreadCount: 0,
-    ),
-    OwnerConversationItem(
-      id: '5',
-      name: 'FreightLink Pro',
-      initials: 'FP',
-      lastMessage: 'New rate confirmation sent for LD-003',
-      time: '3 hours ago',
-      unreadCount: 3,
-    ),
-  ];
+  @override
+  void initState() {
+    super.initState();
+    _loadConversations();
+  }
+
+  Future<void> _loadConversations() async {
+    try {
+      final res = await PortalApi.get('/owner/messages/conversations');
+      if (!mounted) return;
+      final list = (res['conversations'] as List?) ?? const [];
+      if (res['unreadCount'] != null) {
+        PortalApi.ownerUnreadMessages.value =
+            int.tryParse('${res['unreadCount']}') ?? 0;
+      }
+      setState(() {
+        _conversations = list.whereType<Map>().map((c) {
+          final name = (c['participantName'] ?? c['name'] ?? 'User').toString();
+          final init = (c['participantInitials'] ??
+                  (name.isNotEmpty ? name[0].toUpperCase() : 'U'))
+              .toString();
+          return OwnerConversationItem(
+            id: (c['_id'] ?? c['id'] ?? '').toString(),
+            name: name,
+            initials: init,
+            lastMessage: (c['lastMessage'] ?? '').toString(),
+            time: (c['lastMessageTimeLabel'] ?? c['time'] ?? '').toString(),
+            unreadCount: int.tryParse('${c['unreadCount'] ?? 0}') ?? 0,
+          );
+        }).toList();
+        _loading = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
 
   @override
   void dispose() {
@@ -170,7 +168,19 @@ class _OwnerMessagesScreenState extends State<OwnerMessagesScreen> {
                         ),
                       ),
                       const SizedBox(height: 16),
-                      ...filtered.map((item) {
+                      if (_loading)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 48),
+                          child: Center(child: CircularProgressIndicator()),
+                        )
+                      else if (filtered.isEmpty)
+                        const EmptyStateBox(
+                          icon: Icons.chat_bubble_outline,
+                          title: 'No conversations yet',
+                          subtitle: 'Conversations with drivers and brokers will appear here',
+                        )
+                      else
+                        ...filtered.map((item) {
                         final isMj = item.initials == 'MJ';
                         final isDk = item.initials == 'DK';
                         final avatarBg = isMj

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import '../../../core/services/portal_api.dart';
 import '../../../core/theme/theme_controller.dart';
+import '../../../core/widgets/empty_state_box.dart';
 import 'chat_screen.dart';
 
 class DriverMessagesScreen extends StatefulWidget {
@@ -16,34 +18,43 @@ class DriverMessagesScreen extends StatefulWidget {
 
 class _DriverMessagesScreenState extends State<DriverMessagesScreen> {
   final TextEditingController _searchController = TextEditingController();
+  List<({String id, String name, String lastMessage, String time, int unread, String initial, bool isOnline})>
+      _conversations = [];
+  bool _loading = true;
 
-  static const List<({String id, String name, String lastMessage, String time, int unread, String initial})>
-      _conversations = [
-    (
-      id: '1',
-      name: 'Dispatch Office',
-      lastMessage: 'Your next load is ready for pickup',
-      time: '10 min ago',
-      unread: 1,
-      initial: 'D',
-    ),
-    (
-      id: '2',
-      name: 'Numan Zafar (Owner)',
-      lastMessage: 'Great job on the last delivery!',
-      time: '1 hour ago',
-      unread: 0,
-      initial: 'N',
-    ),
-    (
-      id: '3',
-      name: 'FreightLink Pro',
-      lastMessage: 'Rate confirmation attached',
-      time: '3 hours ago',
-      unread: 2,
-      initial: 'F',
-    ),
-  ];
+  @override
+  void initState() {
+    super.initState();
+    _loadConversations();
+  }
+
+  Future<void> _loadConversations() async {
+    try {
+      final res = await PortalApi.get('/driver/messages/conversations');
+      if (!mounted) return;
+      final list = (res['conversations'] as List?) ?? const [];
+      setState(() {
+        _conversations = list.whereType<Map>().map((c) {
+          final name = (c['participantName'] ?? c['name'] ?? 'Dispatcher').toString();
+          final init = (c['participantInitials'] ??
+                  (name.isNotEmpty ? name[0].toUpperCase() : 'D'))
+              .toString();
+          return (
+            id: (c['_id'] ?? c['id'] ?? '').toString(),
+            name: name,
+            lastMessage: (c['lastMessage'] ?? '').toString(),
+            time: (c['lastMessageTimeLabel'] ?? c['time'] ?? '').toString(),
+            unread: int.tryParse('${c['unreadCount'] ?? 0}') ?? 0,
+            initial: init,
+            isOnline: c['isOnline'] == true,
+          );
+        }).toList();
+        _loading = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
 
   @override
   void dispose() {
@@ -105,22 +116,35 @@ class _DriverMessagesScreenState extends State<DriverMessagesScreen> {
             ),
           ),
           Expanded(
-            child: ListView.builder(
-              padding: const EdgeInsets.fromLTRB(20, 10, 20, 100),
-              itemCount: filtered.length,
-              itemBuilder: (_, index) {
-                final item = filtered[index];
-                return GestureDetector(
-                  onTap: () async {
-                    widget.onChatOpenChanged(true);
-                    await Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => DriverChatScreen(userName: item.name),
-                      ),
-                    );
-                    widget.onChatOpenChanged(false);
-                  },
+            child: _loading
+                ? const Center(child: CircularProgressIndicator())
+                : filtered.isEmpty
+                    ? const EmptyStateBox(
+                        icon: Icons.chat_bubble_outline,
+                        title: 'No conversations yet',
+                        subtitle: 'Messages from dispatch or fleet owners will appear here',
+                      )
+                    : ListView.builder(
+                        padding: const EdgeInsets.fromLTRB(20, 10, 20, 100),
+                        itemCount: filtered.length,
+                        itemBuilder: (_, index) {
+                          final item = filtered[index];
+                          return GestureDetector(
+                            onTap: () async {
+                              widget.onChatOpenChanged(true);
+                              await Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => DriverChatScreen(
+                                    conversationId: item.id,
+                                    userName: item.name,
+                                    isOnline: item.isOnline,
+                                  ),
+                                ),
+                              );
+                              widget.onChatOpenChanged(false);
+                              _loadConversations();
+                            },
                   child: Container(
                     margin: const EdgeInsets.only(bottom: 12),
                     padding: const EdgeInsets.all(15),
