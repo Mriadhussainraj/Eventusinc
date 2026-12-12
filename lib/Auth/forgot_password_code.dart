@@ -117,7 +117,7 @@ class _VerificationCodePageState extends State<VerificationCodePage> {
           children: [
             Center(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.only(top: 90, bottom: 24),
+                padding: const EdgeInsets.only(top: 110, bottom: 24),
                 child: Stack(
                   clipBehavior: Clip.none,
                   alignment: Alignment.topCenter,
@@ -161,7 +161,15 @@ class _VerificationCodePageState extends State<VerificationCodePage> {
                           const SizedBox(height: 40),
                           Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: List.generate(6, _buildCodeBox),
+                            children: List.generate(
+                              6,
+                              (i) => Expanded(
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(horizontal: 3),
+                                  child: _buildCodeBox(i),
+                                ),
+                              ),
+                            ),
                           ),
                           const SizedBox(height: 24),
                           Wrap(
@@ -230,10 +238,11 @@ class _VerificationCodePageState extends State<VerificationCodePage> {
   }
 
   Widget _buildCodeBox(int index) {
-    return Container(
-      width: 44,
-      height: 56,
-      decoration: BoxDecoration(
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 44),
+      child: Container(
+        height: 56,
+        decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
@@ -267,6 +276,7 @@ class _VerificationCodePageState extends State<VerificationCodePage> {
           }
         },
       ),
+    ),
     );
   }
 }

@@ -75,17 +75,66 @@ class _LoadDetailScreenState extends State<LoadDetailScreen> {
     return Scaffold(
       backgroundColor: theme.background,
       body: SafeArea(
-        child: _loading
-            ? const Center(child: CircularProgressIndicator())
-            : !_found
-                ? const EmptyStateBox(
-                    icon: Icons.inventory_2_outlined,
-                    title: 'Load details unavailable',
-                    subtitle: 'Please select a valid assigned load',
-                  )
-                : ListView(
-                    padding: const EdgeInsets.only(bottom: 100),
-                    children: [
+        top: false,
+        child: Column(
+          children: [
+            Container(
+              height: 56,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              decoration: BoxDecoration(
+                color: theme.card,
+                border: Border(bottom: BorderSide(color: theme.border)),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  SizedBox(
+                    width: 40,
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: InkWell(
+                        onTap: () => Navigator.of(context).pop(),
+                        borderRadius: BorderRadius.circular(20),
+                        child: Padding(
+                          padding: const EdgeInsets.all(4),
+                          child: Icon(
+                            Icons.arrow_back,
+                            size: 24,
+                            color: theme.text,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Flexible(
+                    child: Text(
+                      widget.loadId != null && widget.loadId!.isNotEmpty
+                          ? 'Load #${widget.loadId}'
+                          : 'Load Details',
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                        color: theme.text,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 40),
+                ],
+              ),
+            ),
+            Expanded(
+              child: _loading
+                  ? const Center(child: CircularProgressIndicator())
+                  : !_found
+                      ? const EmptyStateBox(
+                          icon: Icons.inventory_2_outlined,
+                          title: 'Load details unavailable',
+                          subtitle: 'Please select a valid assigned load',
+                        )
+                      : ListView(
+                          padding: const EdgeInsets.only(bottom: 100),
+                          children: [
                       // Top Dark Stats Card
                       Container(
                         margin: const EdgeInsets.all(15),
@@ -322,6 +371,9 @@ class _LoadDetailScreenState extends State<LoadDetailScreen> {
                   ),
                 ],
               ),
+            ),
+          ],
+        ),
             ),
           ],
         ),

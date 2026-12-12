@@ -61,6 +61,8 @@ class _DriverNavigatorState extends State<DriverNavigator> {
       });
       if (tabIdx == 0) {
         _homeNavKey.currentState?.popUntil((r) => r.isFirst);
+      } else if (tabIdx == 1) {
+        _loadsNavKey.currentState?.popUntil((r) => r.isFirst);
       }
       return;
     }
@@ -220,7 +222,10 @@ class _DriverNavigatorState extends State<DriverNavigator> {
                           icon: Icons.inventory_2_outlined,
                           activeIcon: Icons.inventory_2,
                           selected: _currentTab == 1,
-                          onTap: () => setState(() => _currentTab = 1),
+                          onTap: () => setState(() {
+                            _currentTab = 1;
+                            _loadsNavKey.currentState?.popUntil((r) => r.isFirst);
+                          }),
                         ),
                         _TabBarItem(
                           label: 'Earnings',

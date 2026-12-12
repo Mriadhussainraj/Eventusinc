@@ -18,6 +18,7 @@ class _TripStatusScreenState extends State<TripStatusScreen> {
   bool _isUploaded = false;
   String _podFileName = '';
   String _podFileSize = '';
+  String _currentStatusLabel = 'Assigned';
   bool _submitting = false;
 
   List<({String key, String label, bool completed})> _steps = const [
@@ -42,6 +43,7 @@ class _TripStatusScreenState extends State<TripStatusScreen> {
       final stepsRaw = (res['tripSteps'] as List?) ?? const [];
       final pod = res['podDocument'];
       final note = (res['deliveryNote'] ?? '').toString();
+      final statusRaw = (res['currentStatus'] ?? res['status'] ?? '').toString();
       setState(() {
         if (stepsRaw.isNotEmpty) {
           _steps = stepsRaw.whereType<Map>().map((s) => (
@@ -49,6 +51,13 @@ class _TripStatusScreenState extends State<TripStatusScreen> {
                 label: (s['label'] ?? '').toString(),
                 completed: s['completed'] == true,
               )).toList();
+        }
+        final completedSteps = _steps.where((s) => s.completed).toList();
+        if (statusRaw.isNotEmpty) {
+          _currentStatusLabel = statusRaw;
+        } else if (completedSteps.isNotEmpty) {
+          _currentStatusLabel =
+              completedSteps.last.label.replaceAll('\n', ' ');
         }
         if (note.isNotEmpty && _noteController.text.isEmpty) {
           _noteController.text = note;
@@ -111,6 +120,62 @@ class _TripStatusScreenState extends State<TripStatusScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(e.toString())),
       );
+    }
+  }
+
+  Future<void> _updateStep(String stepKey) async {
+    final lid = widget.loadId;
+    if (lid == null || lid.isEmpty || _submitting) return;
+    if (stepKey == 'delivered') {
+      if (_noteController.text.trim().isEmpty || !_isUploaded) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Add a delivery note and upload POD before marking Delivered',
+            ),
+          ),
+        );
+        return;
+      }
+      await _submitUpdate();
+      return;
+    }
+
+    setState(() => _submitting = true);
+    try {
+      final res = await PortalApi.patch('/driver/loads/$lid/status', {
+        'stepKey': stepKey,
+        if (_noteController.text.trim().isNotEmpty)
+          'deliveryNote': _noteController.text.trim(),
+      });
+      if (!mounted) return;
+      final load = res['load'] is Map ? res['load'] as Map : const {};
+      final stepsRaw = (load['steps'] as List?) ?? const [];
+      final cur = (load['currentStatus'] ?? '').toString();
+      setState(() {
+        if (stepsRaw.isNotEmpty) {
+          _steps = stepsRaw.whereType<Map>().map((s) => (
+                key: (s['key'] ?? '').toString(),
+                label: (s['label'] ?? '').toString(),
+                completed: s['completed'] == true,
+              )).toList();
+        }
+        if (cur.isNotEmpty) _currentStatusLabel = cur;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            (res['message'] ?? 'Trip status updated').toString(),
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.toString())),
+      );
+    } finally {
+      if (mounted) setState(() => _submitting = false);
     }
   }
 
@@ -339,64 +404,67 @@ class _TripStatusScreenState extends State<TripStatusScreen> {
                               );
                             }
                             final step = _steps[idx ~/ 2];
-                            return SizedBox(
-                              width: 60,
-                              child: Column(
-                                children: [
-                                  Container(
-                                    width: 36,
-                                    height: 36,
-                                    decoration: BoxDecoration(
-                                      color: step.completed
-                                          ? theme.success
-                                          : (isDark
-                                              ? theme.border
-                                              : const Color(0xFFF1F5F9)),
-                                      shape: BoxShape.circle,
-                                      border: !step.completed
-                                          ? Border.all(
-                                              color: isDark
-                                                  ? theme.textPlaceholder
-                                                  : const Color(0xFFCBD5E1),
-                                              width: 2,
+                            return Expanded(
+                              flex: 2,
+                              child: GestureDetector(
+                                onTap: () => _updateStep(step.key),
+                                child: Column(
+                                  children: [
+                                    Container(
+                                      width: 36,
+                                      height: 36,
+                                      decoration: BoxDecoration(
+                                        color: step.completed
+                                            ? theme.success
+                                            : (isDark
+                                                ? theme.border
+                                                : const Color(0xFFF1F5F9)),
+                                        shape: BoxShape.circle,
+                                        border: !step.completed
+                                            ? Border.all(
+                                                color: isDark
+                                                    ? theme.textPlaceholder
+                                                    : const Color(0xFFCBD5E1),
+                                                width: 2,
+                                              )
+                                            : null,
+                                      ),
+                                      alignment: Alignment.center,
+                                      child: step.completed
+                                          ? const Icon(
+                                              Icons.check,
+                                              size: 16,
+                                              color: Colors.white,
                                             )
-                                          : null,
-                                    ),
-                                    alignment: Alignment.center,
-                                    child: step.completed
-                                        ? const Icon(
-                                            Icons.check,
-                                            size: 16,
-                                            color: Colors.white,
-                                          )
-                                        : Container(
-                                            width: 12,
-                                            height: 12,
-                                            decoration: BoxDecoration(
-                                              color: isDark
-                                                  ? theme.textPlaceholder
-                                                  : const Color(0xFFCBD5E1),
-                                              shape: BoxShape.circle,
+                                          : Container(
+                                              width: 12,
+                                              height: 12,
+                                              decoration: BoxDecoration(
+                                                color: isDark
+                                                    ? theme.textPlaceholder
+                                                    : const Color(0xFFCBD5E1),
+                                                shape: BoxShape.circle,
+                                              ),
                                             ),
-                                          ),
-                                  ),
-                                  const SizedBox(height: 8),
-                                  Text(
-                                    step.label,
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(
-                                      fontSize: 10,
-                                      color: step.completed
-                                          ? theme.text
-                                          : (isDark
-                                              ? theme.textSecondary
-                                              : const Color(0xFF94A3B8)),
-                                      fontWeight: step.completed
-                                          ? FontWeight.bold
-                                          : FontWeight.normal,
                                     ),
-                                  ),
-                                ],
+                                    const SizedBox(height: 8),
+                                    Text(
+                                      step.label,
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        fontSize: 10,
+                                        color: step.completed
+                                            ? theme.text
+                                            : (isDark
+                                                ? theme.textSecondary
+                                                : const Color(0xFF94A3B8)),
+                                        fontWeight: step.completed
+                                            ? FontWeight.bold
+                                            : FontWeight.normal,
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
                             );
                           }),
@@ -437,25 +505,28 @@ class _TripStatusScreenState extends State<TripStatusScreen> {
                                 ),
                               ),
                               const SizedBox(width: 15),
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'Current Status',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: theme.textSecondary,
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Current Status',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: theme.textSecondary,
+                                      ),
                                     ),
-                                  ),
-                                  Text(
-                                    'Arrived at Drop-off',
-                                    style: TextStyle(
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.bold,
-                                      color: theme.text,
+                                    Text(
+                                      _currentStatusLabel,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.bold,
+                                        color: theme.text,
+                                      ),
                                     ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
                             ],
                           ),
@@ -577,30 +648,33 @@ class _TripStatusScreenState extends State<TripStatusScreen> {
                                           color: theme.success,
                                         ),
                                         const SizedBox(width: 15),
-                                        Column(
-                                          mainAxisSize: MainAxisSize.min,
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              _podFileName.isNotEmpty
-                                                  ? _podFileName
-                                                  : 'POD Uploaded',
-                                              style: TextStyle(
-                                                fontSize: 16,
-                                                fontWeight: FontWeight.bold,
-                                                color: theme.success,
+                                        Flexible(
+                                          child: Column(
+                                            mainAxisSize: MainAxisSize.min,
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                _podFileName.isNotEmpty
+                                                    ? _podFileName
+                                                    : 'POD Uploaded',
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  fontSize: 16,
+                                                  fontWeight: FontWeight.bold,
+                                                  color: theme.success,
+                                                ),
                                               ),
-                                            ),
-                                            const SizedBox(height: 4),
-                                            Text(
-                                              _podFileSize,
-                                              style: TextStyle(
-                                                fontSize: 14,
-                                                color: theme.textSecondary,
+                                              const SizedBox(height: 4),
+                                              Text(
+                                                _podFileSize,
+                                                style: TextStyle(
+                                                  fontSize: 14,
+                                                  color: theme.textSecondary,
+                                                ),
                                               ),
-                                            ),
-                                          ],
+                                            ],
+                                          ),
                                         ),
                                       ],
                                     )

@@ -81,7 +81,7 @@ class _ResetPasswordPageState extends State<ResetPasswordPage> {
           children: [
             Center(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.only(top: 90, bottom: 24),
+                padding: const EdgeInsets.only(top: 110, bottom: 24),
                 child: Stack(
                   clipBehavior: Clip.none,
                   alignment: Alignment.topCenter,

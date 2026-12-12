@@ -58,20 +58,25 @@ class _DriverSupportScreenState extends State<DriverSupportScreen> {
               padding: EdgeInsets.only(
                 bottom: MediaQuery.viewInsetsOf(ctx).bottom,
               ),
-              child: Container(
-                padding: const EdgeInsets.fromLTRB(24, 24, 24, 28),
-                decoration: BoxDecoration(
-                  color: theme.card,
-                  borderRadius: const BorderRadius.vertical(
-                    top: Radius.circular(30),
-                  ),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.sizeOf(ctx).height * 0.85,
                 ),
-                child: SafeArea(
-                  top: false,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
+                child: Container(
+                  padding: const EdgeInsets.fromLTRB(24, 24, 24, 28),
+                  decoration: BoxDecoration(
+                    color: theme.card,
+                    borderRadius: const BorderRadius.vertical(
+                      top: Radius.circular(30),
+                    ),
+                  ),
+                  child: SafeArea(
+                    top: false,
+                    child: SingleChildScrollView(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
                       Text(
                         'Create Ticket',
                         style: TextStyle(
@@ -288,6 +293,8 @@ class _DriverSupportScreenState extends State<DriverSupportScreen> {
                   ),
                 ),
               ),
+            ),
+            ),
             );
           },
         );
@@ -305,9 +312,48 @@ class _DriverSupportScreenState extends State<DriverSupportScreen> {
 
     return Scaffold(
       backgroundColor: theme.background,
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 15, 16, 100),
+      body: Column(
         children: [
+          Container(
+            height: 56,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            decoration: BoxDecoration(
+              color: theme.card,
+              border: Border(bottom: BorderSide(color: theme.border)),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                SizedBox(
+                  width: 40,
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: InkWell(
+                      onTap: () => Navigator.of(context).pop(),
+                      borderRadius: BorderRadius.circular(20),
+                      child: Padding(
+                        padding: const EdgeInsets.all(4),
+                        child: Icon(Icons.arrow_back, size: 24, color: theme.text),
+                      ),
+                    ),
+                  ),
+                ),
+                Text(
+                  'Support',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    color: theme.text,
+                  ),
+                ),
+                const SizedBox(width: 40),
+              ],
+            ),
+          ),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 15, 16, 100),
+              children: [
           // Contact Cards
           Row(
             children: [
@@ -457,6 +503,9 @@ class _DriverSupportScreenState extends State<DriverSupportScreen> {
                 }),
               ],
             ),
+          ),
+        ],
+      ),
           ),
         ],
       ),

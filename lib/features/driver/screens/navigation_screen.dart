@@ -32,12 +32,21 @@ class _NavigationScreenState extends State<NavigationScreen> {
       final res = await PortalApi.get('/driver/loads/$lid/navigation');
       if (!mounted) return;
       final nav = res['navigation'] is Map ? res['navigation'] as Map : res;
+      final pickup = res['pickup'] is Map ? res['pickup'] as Map : const {};
+      final dropoff = res['dropoff'] is Map ? res['dropoff'] as Map : const {};
       setState(() {
-        _eta = (nav['estimatedTime'] ?? res['eta'] ?? '-').toString();
-        _distance = (nav['distance'] ?? res['distance'] ?? '-').toString();
-        _status = (nav['status'] ?? res['status'] ?? 'In Transit').toString();
-        _origin = (nav['origin'] ?? res['origin'] ?? 'Origin').toString();
-        _destination = (nav['destination'] ?? res['destination'] ?? 'Destination').toString();
+        _eta = (nav['etaText'] ?? nav['estimatedTime'] ?? res['eta'] ?? '-').toString();
+        _distance = (nav['distanceFormatted'] ??
+                nav['distance'] ??
+                res['distance'] ??
+                '-')
+            .toString();
+        _status = (res['status'] ?? nav['status'] ?? 'In Transit').toString();
+        _origin = (pickup['city'] ?? nav['origin'] ?? res['origin'] ?? 'Origin')
+            .toString();
+        _destination =
+            (dropoff['city'] ?? nav['destination'] ?? res['destination'] ?? 'Destination')
+                .toString();
       });
     } catch (_) {}
   }
@@ -62,8 +71,14 @@ class _NavigationScreenState extends State<NavigationScreen> {
     if (lid != null && lid.isNotEmpty) {
       try {
         final res = await PortalApi.post('/driver/loads/$lid/reroute', {});
-        if (mounted && res['eta'] != null) {
-          setState(() => _eta = res['eta'].toString());
+        if (mounted) {
+          final nav = res['navigation'] is Map ? res['navigation'] as Map : const {};
+          final nextEta = nav['etaText'] ?? res['eta'];
+          final nextDist = nav['distanceFormatted'];
+          setState(() {
+            if (nextEta != null) _eta = nextEta.toString();
+            if (nextDist != null) _distance = nextDist.toString();
+          });
         }
       } catch (_) {}
     }
@@ -407,10 +422,15 @@ class _NavigationScreenState extends State<NavigationScreen> {
             ),
             child: SafeArea(
               top: false,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: constraints.maxHeight * 0.56,
+                ),
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
                   Center(
                     child: Container(
                       width: 40,
@@ -439,25 +459,28 @@ class _NavigationScreenState extends State<NavigationScreen> {
                         ),
                       ),
                       const SizedBox(width: 15),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Status',
-                            style: TextStyle(
-                              fontSize: 13,
-                              color: theme.textSecondary,
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Status',
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: theme.textSecondary,
+                              ),
                             ),
-                          ),
-                          Text(
-                            _status,
-                            style: TextStyle(
-                              fontSize: 20,
-                              fontWeight: FontWeight.bold,
-                              color: theme.text,
+                            Text(
+                              _status,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 20,
+                                fontWeight: FontWeight.bold,
+                                color: theme.text,
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ],
                   ),
@@ -473,25 +496,28 @@ class _NavigationScreenState extends State<NavigationScreen> {
                         ),
                       ),
                       const SizedBox(width: 15),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            _origin,
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.bold,
-                              color: theme.text,
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              _origin,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold,
+                                color: theme.text,
+                              ),
                             ),
-                          ),
-                          Text(
-                            'Pickup Location',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: theme.textSecondary,
+                            Text(
+                              'Pickup Location',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: theme.textSecondary,
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ],
                   ),
@@ -512,25 +538,28 @@ class _NavigationScreenState extends State<NavigationScreen> {
                         ),
                       ),
                       const SizedBox(width: 15),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            _destination,
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.bold,
-                              color: theme.text,
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              _destination,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold,
+                                color: theme.text,
+                              ),
                             ),
-                          ),
-                          Text(
-                            'Delivery Location',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: theme.textSecondary,
+                            Text(
+                              'Delivery Location',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: theme.textSecondary,
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ],
                   ),
@@ -635,10 +664,12 @@ class _NavigationScreenState extends State<NavigationScreen> {
                       ],
                     ),
                   ),
-                ],
-              ),
-            ),
-          );
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              );
 
           if (constraints.maxHeight >= 680) {
             return Column(

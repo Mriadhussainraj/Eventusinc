@@ -133,7 +133,9 @@ class _LoginPageState extends State<LoginPage> {
               ),
               const SizedBox(height: 8),
               Text(
-                isEmailEmpty ? 'efdaCDFSEECDRD' : 'Hi, Welcome back',
+                isEmailEmpty
+                    ? 'Enter your email and password to sign in'
+                    : 'Hi, Welcome back',
                 style: const TextStyle(
                   fontSize: 13,
                   color: Color(0xFFB0B0B0),

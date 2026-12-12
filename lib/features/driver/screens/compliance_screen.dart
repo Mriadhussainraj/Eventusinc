@@ -76,9 +76,48 @@ class _DriverComplianceScreenState extends State<DriverComplianceScreen> {
 
     return Scaffold(
       backgroundColor: theme.background,
-      body: RefreshIndicator(
-        onRefresh: _loadCompliance,
-        child: ListView(
+      body: Column(
+        children: [
+          Container(
+            height: 56,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            decoration: BoxDecoration(
+              color: theme.card,
+              border: Border(bottom: BorderSide(color: theme.border)),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                SizedBox(
+                  width: 40,
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: InkWell(
+                      onTap: () => Navigator.of(context).pop(),
+                      borderRadius: BorderRadius.circular(20),
+                      child: Padding(
+                        padding: const EdgeInsets.all(4),
+                        child: Icon(Icons.arrow_back, size: 24, color: theme.text),
+                      ),
+                    ),
+                  ),
+                ),
+                Text(
+                  'Compliance',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    color: theme.text,
+                  ),
+                ),
+                const SizedBox(width: 40),
+              ],
+            ),
+          ),
+          Expanded(
+            child: RefreshIndicator(
+              onRefresh: _loadCompliance,
+              child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 15, 16, 100),
           children: [
             // Stats Header
@@ -284,6 +323,9 @@ class _DriverComplianceScreenState extends State<DriverComplianceScreen> {
           }),
           ],
         ),
+      ),
+          ),
+        ],
       ),
     );
   }

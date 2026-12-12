@@ -12,6 +12,12 @@ import 'package:eventusinc/app.dart';
 import 'package:eventusinc/core/auth/auth_controller.dart';
 import 'package:eventusinc/core/services/portal_api.dart';
 import 'package:eventusinc/core/theme/theme_controller.dart';
+import 'package:eventusinc/features/driver/screens/load_detail_screen.dart';
+import 'package:eventusinc/features/driver/screens/settings_screen.dart';
+import 'package:eventusinc/features/driver/screens/support_screen.dart';
+import 'package:eventusinc/features/driver/screens/trip_status_screen.dart';
+import 'package:eventusinc/features/owner/screens/owner_dashboard_screen.dart';
+import 'package:eventusinc/features/owner/screens/owner_load_details_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -1140,4 +1146,410 @@ void main() {
       expect(tester.takeException(), isNull, reason: 'Owner $drawerItem');
     }
   });
+
+  testWidgets(
+    'End-to-End Diagram Workflow on Mobile: Owner assigns load & Driver executes Trip Status, BOL, Navigation and POD with backend schema',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      String? assignedDriverId;
+      bool podUploaded = false;
+      bool delivered = false;
+      final List<String> stepCalls = [];
+
+      PortalApi.httpClient = MockClient((request) async {
+        final path = request.url.path;
+        Map<String, dynamic> body = {'success': true};
+
+        if (path.endsWith('/owner/loads/LD-550/assign') &&
+            request.method == 'POST') {
+          final reqData = jsonDecode(request.body) as Map<String, dynamic>;
+          assignedDriverId = reqData['driverId']?.toString();
+          body = {'success': true, 'message': 'Driver assigned'};
+        } else if (path.endsWith('/owner/loads/LD-550')) {
+          body = {
+            'success': true,
+            'load': {
+              '_id': 'l550',
+              'loadId': 'LD-550',
+              'status': assignedDriverId == null ? 'Available' : 'Assigned',
+              'canAssign': assignedDriverId == null,
+              'summary': {
+                'weight': '42,000 Lbs',
+                'ratePerMile': r'$2.50',
+                'total': r'$2,400',
+              },
+              'origin': 'Dallas, TX',
+              'destination': 'Houston, TX',
+              'pickup': {
+                'address': '1200 Logistics Way',
+                'city': 'Dallas, TX',
+                'time': '08:00 AM',
+              },
+              'dropoff': {
+                'address': '900 Port Terminal',
+                'city': 'Houston, TX',
+                'time': '04:00 PM',
+              },
+              'loadDetails': {
+                'equipment': 'Dry Van',
+                'commodity': 'Electronics',
+                'distance': '240 mi',
+                'weight': '42,000 lbs',
+                'estTime': '4h 10m',
+              },
+              'brokerInformation': {
+                'name': 'Sarah Admin',
+                'company': 'Eventus Dispatch',
+                'phone': '555-0199',
+                'rating': 4.9,
+              },
+            },
+            'availableDrivers': [
+              {
+                'id': 'd1',
+                'name': 'Michael Johnson',
+                'subtitle': 'Dallas, TX | TRK-550',
+                'rating': 4.9,
+              },
+            ],
+          };
+        } else if (path.endsWith('/driver/loads/LD-550/bol')) {
+          body = {
+            'success': true,
+            'bol': {
+              'bolNumber': 'BOL-550',
+              'brokerInformation': {
+                'company': 'Eventus Freight Co',
+                'name': 'Sarah Admin',
+                'phone': '555-0199',
+                'email': 'dispatch@eventus.com',
+              },
+              'pickupInformation': {
+                'facilityName': 'Dallas Hub',
+                'address': '1200 Logistics Way, Dallas, TX',
+                'date': '2026-12-10',
+                'time': '08:00 AM',
+              },
+              'deliveryInformation': {
+                'facilityName': 'Houston Port',
+                'address': '900 Port Terminal, Houston, TX',
+                'date': '2026-12-10',
+                'time': '04:00 PM',
+              },
+              'cargoDetails': {
+                'pieces': 18,
+                'weight': '42,000 lbs',
+                'pallets': 9,
+                'freightClass': 'Class 70',
+                'description': 'Electronics',
+              },
+              'freightCharges': {'totalRate': r'$2,400'},
+            },
+          };
+        } else if (path.endsWith('/driver/loads/LD-550/navigation')) {
+          body = {
+            'success': true,
+            'status': 'In Transit',
+            'pickup': {'city': 'Dallas, TX'},
+            'dropoff': {'city': 'Houston, TX'},
+            'navigation': {
+              'etaText': '4h 10m',
+              'distanceFormatted': '240 mi',
+            },
+          };
+        } else if (path.endsWith('/driver/loads/LD-550/trip-status')) {
+          body = {
+            'success': true,
+            'status': 'Assigned',
+            'currentStatus': 'Assigned',
+            'deliveryNote': '',
+            'podDocument': null,
+            'tripSteps': [
+              {
+                'key': 'at_pickup',
+                'label': 'At Pickup\nLocation',
+                'completed': false,
+              },
+              {
+                'key': 'loaded_departed',
+                'label': 'Loaded &\nDeparted',
+                'completed': false,
+              },
+              {
+                'key': 'arrived_dropoff',
+                'label': 'Arrived at\nDrop-off',
+                'completed': false,
+              },
+              {'key': 'delivered', 'label': 'Delivered', 'completed': false},
+            ],
+          };
+        } else if (path.endsWith('/driver/loads/LD-550/pod') &&
+            request.method == 'POST') {
+          podUploaded = true;
+          body = {
+            'success': true,
+            'podDocument': {
+              'fileName': 'pod_receipt.png',
+              'fileSize': '120 KB',
+            },
+          };
+        } else if (path.endsWith('/driver/loads/LD-550/status') &&
+            request.method == 'PATCH') {
+          final reqData = jsonDecode(request.body) as Map<String, dynamic>;
+          final stepKey = (reqData['stepKey'] ?? '').toString();
+          stepCalls.add(stepKey);
+          if (stepKey == 'delivered') {
+            delivered = true;
+          }
+          body = {
+            'success': true,
+            'message': 'Updated to $stepKey',
+            'deliveryCompleted': delivered,
+            'load': {
+              'currentStatus': stepKey == 'loaded_departed'
+                  ? 'Loaded & Departed'
+                  : 'Delivered',
+              'steps': [
+                {
+                  'key': 'at_pickup',
+                  'label': 'At Pickup\nLocation',
+                  'completed': true,
+                },
+                {
+                  'key': 'loaded_departed',
+                  'label': 'Loaded &\nDeparted',
+                  'completed': true,
+                },
+                {
+                  'key': 'arrived_dropoff',
+                  'label': 'Arrived at\nDrop-off',
+                  'completed': delivered,
+                },
+                {
+                  'key': 'delivered',
+                  'label': 'Delivered',
+                  'completed': delivered,
+                },
+              ],
+            },
+          };
+        } else if (path.endsWith('/driver/loads/LD-550')) {
+          body = {
+            'success': true,
+            'load': {
+              'loadId': 'LD-550',
+              'stats': {
+                'weightValue': '42,000',
+                'weightUnit': 'Lbs',
+                'ratePerMile': r'$2.50',
+                'total': r'$2,400',
+              },
+              'pickup': {
+                'address': '1200 Logistics Way',
+                'city': 'Dallas, TX',
+                'time': '08:00 AM',
+              },
+              'dropoff': {
+                'address': '900 Port Terminal',
+                'city': 'Houston, TX',
+                'time': '04:00 PM',
+              },
+            },
+          };
+        }
+
+        return http.Response(
+          jsonEncode(body),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      });
+
+      final auth = AuthController(persistSession: false);
+      final theme = ThemeController();
+
+      // 1. Owner Operator selects load LD-550 and assigns Driver Michael Johnson
+      await tester.pumpWidget(
+        ThemeScope(
+          controller: theme,
+          child: AuthScope(
+            controller: auth,
+            child: MaterialApp(
+              home: OwnerLoadDetailsScreen(
+                loadId: 'LD-550',
+                onNavigate: (_) {},
+                onBack: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Eventus Dispatch'), findsOneWidget);
+      await _scrollAndTap(tester, find.text('Assign Driver'));
+      await tester.tap(find.text('Michael Johnson'));
+      await tester.pumpAndSettle();
+      expect(assignedDriverId, 'd1');
+      expect(tester.takeException(), isNull);
+
+      // 2. Driver views Load Details, BOL & Live Navigation parsed from backend schema
+      await tester.pumpWidget(
+        ThemeScope(
+          controller: theme,
+          child: AuthScope(
+            controller: auth,
+            child: MaterialApp(
+              home: Navigator(
+                onGenerateRoute: (_) => MaterialPageRoute<void>(
+                  builder: (_) => const LoadDetailScreen(loadId: 'LD-550'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.arrow_back), findsOneWidget);
+      expect(find.text('1200 Logistics Way'), findsOneWidget);
+
+      await _scrollAndTap(tester, find.text('View BOL'));
+      expect(find.text('Eventus Freight Co'), findsOneWidget);
+      expect(find.text(r'$2,400'), findsWidgets);
+      await tester.tap(find.byIcon(Icons.arrow_back));
+      await tester.pumpAndSettle();
+
+      await _scrollAndTap(tester, find.text('Start Navigation'));
+      expect(find.text('Dallas, TX'), findsWidgets);
+      expect(find.text('Houston, TX'), findsWidgets);
+      expect(find.text('240 mi'), findsOneWidget);
+      expect(find.text('4h 10m'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      // 3. Driver updates intermediate trip status, uploads POD, and completes delivery
+      await tester.pumpWidget(
+        ThemeScope(
+          controller: theme,
+          child: AuthScope(
+            controller: auth,
+            child: const MaterialApp(
+              home: TripStatusScreen(loadId: 'LD-550'),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Assigned'), findsOneWidget);
+
+      await tester.tap(find.text('Loaded &\nDeparted'));
+      await tester.pumpAndSettle();
+      expect(stepCalls, contains('loaded_departed'));
+      expect(find.text('Loaded & Departed'), findsOneWidget);
+
+      await _scrollAndTap(tester, find.text('Click to upload or take photo'));
+      await tester.tap(find.text('Upload'));
+      await tester.pumpAndSettle();
+      expect(podUploaded, isTrue);
+      expect(find.text('pod_receipt.png'), findsOneWidget);
+
+      await _scrollToVisible(tester, find.byType(TextField));
+      await tester.enterText(find.byType(TextField), 'Delivered at Bay 7');
+      await tester.pumpAndSettle();
+      await _scrollAndTap(tester, find.text('Submit Update'));
+      expect(delivered, isTrue);
+      expect(stepCalls, contains('delivered'));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Narrow viewport (360x640) avoids overflow in OTP, Settings, Support & Owner Assign modal',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 640);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final auth = AuthController(persistSession: false);
+      final theme = ThemeController();
+
+      // VerificationCodePage (6 OTP boxes)
+      await tester.pumpWidget(
+        ThemeScope(
+          controller: theme,
+          child: AuthScope(
+            controller: auth,
+            child: const MaterialApp(
+              home: VerificationCodePage(email: 'driver@test.com'),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull, reason: 'OTP 360x640');
+
+      // DriverSettingsScreen + Change Password sheet
+      await tester.pumpWidget(
+        ThemeScope(
+          controller: theme,
+          child: AuthScope(
+            controller: auth,
+            child: const MaterialApp(home: DriverSettingsScreen()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await _scrollAndTap(tester, find.text('Change Password'));
+      expect(tester.takeException(), isNull, reason: 'Driver Settings sheet 360x640');
+      await tester.tap(find.byIcon(Icons.close));
+      await tester.pumpAndSettle();
+
+      // DriverSupportScreen + Create Ticket modal
+      await tester.pumpWidget(
+        ThemeScope(
+          controller: theme,
+          child: AuthScope(
+            controller: auth,
+            child: const MaterialApp(home: DriverSupportScreen()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await _scrollAndTap(tester, find.text('Create Support Ticket'));
+      expect(tester.takeException(), isNull, reason: 'Driver Support sheet 360x640');
+      await _scrollAndTap(tester, find.text('Cancel'));
+
+      // OwnerDashboardScreen + Assign Driver dialog
+      await auth.login(
+        <String, dynamic>{
+          '_id': 'o1',
+          'name': 'Numan Zafar',
+          'email': 'owner@eventus.com',
+          'role': UserRole.ownerOperator,
+        },
+        'test-token',
+      );
+      await tester.pumpWidget(
+        ThemeScope(
+          controller: theme,
+          child: AuthScope(
+            controller: auth,
+            child: MaterialApp(
+              home: OwnerDashboardScreen(onNavigate: (_) {}),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await _scrollAndTap(tester, find.text('Assign Driver'));
+      expect(tester.takeException(), isNull, reason: 'Owner Assign modal 360x640');
+    },
+  );
 }

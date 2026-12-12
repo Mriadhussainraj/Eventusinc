@@ -792,22 +792,25 @@ class _AddDriverModalState extends State<_AddDriverModal> {
                                 borderRadius: BorderRadius.circular(12),
                                 border: Border.all(color: theme.border),
                               ),
-                              child: Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Text(
-                                    _selectedEquipment.isEmpty
-                                        ? 'Select equipment type'
-                                        : _selectedEquipment,
-                                    style: TextStyle(
-                                      fontSize: 15,
-                                      color: _selectedEquipment.isEmpty
-                                          ? theme.textPlaceholder
-                                          : theme.text,
+                                child: Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        _selectedEquipment.isEmpty
+                                            ? 'Select equipment type'
+                                            : _selectedEquipment,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 15,
+                                          color: _selectedEquipment.isEmpty
+                                              ? theme.textPlaceholder
+                                              : theme.text,
+                                        ),
+                                      ),
                                     ),
-                                  ),
-                                  Icon(
+                                    Icon(
                                     _showEquipDropdown
                                         ? Icons.keyboard_arrow_up
                                         : Icons.keyboard_arrow_down,

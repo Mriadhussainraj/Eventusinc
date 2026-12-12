@@ -51,25 +51,41 @@ class _BillOfLadingScreenState extends State<BillOfLadingScreen> {
       final res = await PortalApi.get('/driver/loads/$lid/bol');
       if (!mounted) return;
       final bol = res['bol'] is Map ? res['bol'] as Map : res;
-      final broker = bol['broker'] is Map ? bol['broker'] as Map : const {};
-      final pickup = bol['pickup'] is Map ? bol['pickup'] as Map : const {};
-      final dropoff = bol['dropoff'] is Map ? bol['dropoff'] as Map : const {};
-      final cargo = bol['cargo'] is Map ? bol['cargo'] as Map : const {};
+      final broker = bol['brokerInformation'] is Map
+          ? bol['brokerInformation'] as Map
+          : (bol['broker'] is Map ? bol['broker'] as Map : const {});
+      final pickup = bol['pickupInformation'] is Map
+          ? bol['pickupInformation'] as Map
+          : (bol['pickup'] is Map ? bol['pickup'] as Map : const {});
+      final dropoff = bol['deliveryInformation'] is Map
+          ? bol['deliveryInformation'] as Map
+          : (bol['dropoff'] is Map ? bol['dropoff'] as Map : const {});
+      final cargo = bol['cargoDetails'] is Map
+          ? bol['cargoDetails'] as Map
+          : (bol['cargo'] is Map ? bol['cargo'] as Map : const {});
+      final chargesRaw = bol['freightCharges'];
+      final totalCharges = chargesRaw is Map
+          ? (chargesRaw['totalRate'] ?? chargesRaw['amount'] ?? r'$0')
+          : chargesRaw;
       setState(() {
         _hasData = true;
         _bolNumber = (bol['bolNumber'] ?? lid).toString();
-        _brokerCompany = (broker['company'] ?? '-').toString();
-        _brokerContact = (broker['name'] ?? '-').toString();
+        _brokerCompany = (broker['companyName'] ?? broker['company'] ?? '-').toString();
+        _brokerContact = (broker['contactPerson'] ?? broker['name'] ?? '-').toString();
         _brokerPhone = (broker['phone'] ?? '-').toString();
         _brokerEmail = (broker['email'] ?? '-').toString();
-        _pickupName = (pickup['facilityName'] ?? pickup['city'] ?? '-').toString();
+        _pickupName =
+            (pickup['locationName'] ?? pickup['facilityName'] ?? pickup['city'] ?? '-')
+                .toString();
         _pickupAddress = [
           pickup['address']?.toString() ?? '',
           pickup['city']?.toString() ?? '',
         ].where((e) => e.isNotEmpty).join('\n');
         _pickupDate = (pickup['date'] ?? '').toString();
         _pickupTime = (pickup['time'] ?? '').toString();
-        _dropoffName = (dropoff['facilityName'] ?? dropoff['city'] ?? '-').toString();
+        _dropoffName =
+            (dropoff['locationName'] ?? dropoff['facilityName'] ?? dropoff['city'] ?? '-')
+                .toString();
         _dropoffAddress = [
           dropoff['address']?.toString() ?? '',
           dropoff['city']?.toString() ?? '',
@@ -77,11 +93,13 @@ class _BillOfLadingScreenState extends State<BillOfLadingScreen> {
         _dropoffDate = (dropoff['date'] ?? '').toString();
         _dropoffTime = (dropoff['time'] ?? '').toString();
         _pieces = '${cargo['pieces'] ?? bol['pieces'] ?? 0}';
-        _weight = (cargo['weightDisplay'] ?? bol['weightDisplay'] ?? '-').toString();
+        _weight =
+            (cargo['weight'] ?? cargo['weightDisplay'] ?? bol['weightDisplay'] ?? '-')
+                .toString();
         _pallets = '${cargo['pallets'] ?? bol['pallets'] ?? 0}';
         _freightClass = (cargo['freightClass'] ?? bol['freightClass'] ?? '-').toString();
         _description = (cargo['description'] ?? bol['description'] ?? '-').toString();
-        _freightCharges = (bol['freightCharges'] ?? r'$0').toString();
+        _freightCharges = (totalCharges ?? r'$0').toString();
         _loading = false;
       });
     } catch (_) {

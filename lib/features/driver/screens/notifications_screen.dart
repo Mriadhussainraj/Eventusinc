@@ -100,17 +100,56 @@ class _DriverNotificationsScreenState extends State<DriverNotificationsScreen> {
 
     return Scaffold(
       backgroundColor: theme.background,
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : _notifications.isEmpty
-              ? const EmptyStateBox(
-                  icon: Icons.notifications_none_outlined,
-                  title: 'No notifications yet',
-                  subtitle: 'Load updates and payout alerts will appear here',
-                )
-              : RefreshIndicator(
-                  onRefresh: _loadNotifications,
-                  child: ListView.builder(
+      body: Column(
+        children: [
+          Container(
+            height: 56,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            decoration: BoxDecoration(
+              color: theme.card,
+              border: Border(bottom: BorderSide(color: theme.border)),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                SizedBox(
+                  width: 40,
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: InkWell(
+                      onTap: () => Navigator.of(context).pop(),
+                      borderRadius: BorderRadius.circular(20),
+                      child: Padding(
+                        padding: const EdgeInsets.all(4),
+                        child: Icon(Icons.arrow_back, size: 24, color: theme.text),
+                      ),
+                    ),
+                  ),
+                ),
+                Text(
+                  'Notifications',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    color: theme.text,
+                  ),
+                ),
+                const SizedBox(width: 40),
+              ],
+            ),
+          ),
+          Expanded(
+            child: _loading
+                ? const Center(child: CircularProgressIndicator())
+                : _notifications.isEmpty
+                    ? const EmptyStateBox(
+                        icon: Icons.notifications_none_outlined,
+                        title: 'No notifications yet',
+                        subtitle: 'Load updates and payout alerts will appear here',
+                      )
+                    : RefreshIndicator(
+                        onRefresh: _loadNotifications,
+                        child: ListView.builder(
                     padding: const EdgeInsets.fromLTRB(16, 15, 16, 100),
                     itemCount: _notifications.length,
                     itemBuilder: (_, index) {
@@ -229,6 +268,9 @@ class _DriverNotificationsScreenState extends State<DriverNotificationsScreen> {
       },
     ),
   ),
+          ),
+        ],
+      ),
     );
   }
 }

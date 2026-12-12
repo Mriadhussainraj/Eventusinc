@@ -83,12 +83,16 @@ class _OwnerSettingsScreenState extends State<OwnerSettingsScreen> {
                 borderRadius: BorderRadius.circular(32),
               ),
               insetPadding: const EdgeInsets.all(20),
-              child: Padding(
-                padding: const EdgeInsets.all(32),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.sizeOf(ctx).height * 0.85,
+                ),
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(32),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
                     Text(
                       'Change Password',
                       style: TextStyle(
@@ -208,6 +212,7 @@ class _OwnerSettingsScreenState extends State<OwnerSettingsScreen> {
                     ),
                   ],
                 ),
+              ),
               ),
             );
           },

@@ -298,12 +298,16 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
                 borderRadius: BorderRadius.circular(20),
               ),
               insetPadding: const EdgeInsets.symmetric(horizontal: 24),
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.sizeOf(ctx).height * 0.85,
+                ),
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
                     Text(
                       'Assign Driver',
                       style: TextStyle(
@@ -611,6 +615,7 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
                     ),
                   ],
                 ),
+              ),
               ),
             );
           },
@@ -1058,11 +1063,14 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
                                       color: theme.textSecondary,
                                     ),
                                     const SizedBox(width: 4),
-                                    Text(
-                                      d.loc,
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        color: theme.textSecondary,
+                                    Flexible(
+                                      child: Text(
+                                        d.loc,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          color: theme.textSecondary,
+                                        ),
                                       ),
                                     ),
                                   ],

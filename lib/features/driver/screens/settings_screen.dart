@@ -65,31 +65,40 @@ class _DriverSettingsScreenState extends State<DriverSettingsScreen> {
               padding: EdgeInsets.only(
                 bottom: MediaQuery.viewInsetsOf(ctx).bottom,
               ),
-              child: Container(
-                padding: const EdgeInsets.fromLTRB(24, 24, 24, 28),
-                decoration: BoxDecoration(
-                  color: theme.card,
-                  borderRadius: const BorderRadius.vertical(
-                    top: Radius.circular(32),
-                  ),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.sizeOf(ctx).height * 0.85,
                 ),
-                child: SafeArea(
-                  top: false,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
+                child: Container(
+                  padding: const EdgeInsets.fromLTRB(24, 24, 24, 28),
+                  decoration: BoxDecoration(
+                    color: theme.card,
+                    borderRadius: const BorderRadius.vertical(
+                      top: Radius.circular(32),
+                    ),
+                  ),
+                  child: SafeArea(
+                    top: false,
+                    child: SingleChildScrollView(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text(
-                            'Change Password',
-                            style: TextStyle(
-                              fontSize: 22,
-                              fontWeight: FontWeight.w800,
-                              color: theme.text,
+                          Expanded(
+                            child: Text(
+                              'Change Password',
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 22,
+                                fontWeight: FontWeight.w800,
+                                color: theme.text,
+                              ),
                             ),
                           ),
+                          const SizedBox(width: 12),
                           InkWell(
                             onTap: () => Navigator.of(ctx).pop(),
                             child: Icon(
@@ -129,6 +138,9 @@ class _DriverSettingsScreenState extends State<DriverSettingsScreen> {
                               height: 56,
                               child: OutlinedButton(
                                 style: OutlinedButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                  ),
                                   side: BorderSide(
                                     color: theme.border,
                                     width: 1.5,
@@ -138,12 +150,15 @@ class _DriverSettingsScreenState extends State<DriverSettingsScreen> {
                                   ),
                                 ),
                                 onPressed: () => Navigator.of(ctx).pop(),
-                                child: Text(
-                                  'Cancel',
-                                  style: TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w700,
-                                    color: theme.textSecondary,
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(
+                                    'Cancel',
+                                    style: TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w700,
+                                      color: theme.textSecondary,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -156,6 +171,9 @@ class _DriverSettingsScreenState extends State<DriverSettingsScreen> {
                               height: 56,
                               child: ElevatedButton.icon(
                                 style: ElevatedButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                  ),
                                   backgroundColor: theme.primary,
                                   foregroundColor: Colors.white,
                                   shape: RoundedRectangleBorder(
@@ -195,11 +213,14 @@ class _DriverSettingsScreenState extends State<DriverSettingsScreen> {
                                   }
                                 },
                                 icon: const Icon(Icons.save_outlined, size: 20),
-                                label: const Text(
-                                  'Update',
-                                  style: TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w700,
+                                label: const FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(
+                                    'Update',
+                                    style: TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w700,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -211,6 +232,8 @@ class _DriverSettingsScreenState extends State<DriverSettingsScreen> {
                   ),
                 ),
               ),
+            ),
+            ),
             );
           },
         );
@@ -229,9 +252,48 @@ class _DriverSettingsScreenState extends State<DriverSettingsScreen> {
 
     return Scaffold(
       backgroundColor: theme.background,
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 15, 16, 120),
+      body: Column(
         children: [
+          Container(
+            height: 56,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            decoration: BoxDecoration(
+              color: theme.card,
+              border: Border(bottom: BorderSide(color: theme.border)),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                SizedBox(
+                  width: 40,
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: InkWell(
+                      onTap: () => Navigator.of(context).pop(),
+                      borderRadius: BorderRadius.circular(20),
+                      child: Padding(
+                        padding: const EdgeInsets.all(4),
+                        child: Icon(Icons.arrow_back, size: 24, color: theme.text),
+                      ),
+                    ),
+                  ),
+                ),
+                Text(
+                  'Settings',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    color: theme.text,
+                  ),
+                ),
+                const SizedBox(width: 40),
+              ],
+            ),
+          ),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 15, 16, 120),
+              children: [
           _SectionTitleRow(
             icon: Icons.wb_sunny_outlined,
             iconColor: theme.primary,
@@ -414,6 +476,9 @@ class _DriverSettingsScreenState extends State<DriverSettingsScreen> {
                 ],
               ),
             ),
+          ),
+        ],
+      ),
           ),
         ],
       ),

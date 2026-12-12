@@ -194,12 +194,33 @@ class _OwnerDriverDetailsScreenState extends State<OwnerDriverDetailsScreen> {
                                 const SizedBox(width: 10),
                                 _MiniActionBtn(
                                   icon: Icons.chat_bubble_outline,
-                                  onTap: () {
-                                    if (_conversationId != null &&
-                                        widget.onOpenChat != null) {
+                                  onTap: () async {
+                                    if (widget.onOpenChat == null) {
+                                      widget.onNavigate('OwnerMessages');
+                                      return;
+                                    }
+                                    var convId = _conversationId;
+                                    if (convId == null || convId.isEmpty) {
+                                      try {
+                                        final res = await PortalApi.post(
+                                          '/owner/messages/conversations',
+                                          {
+                                            'participantName': driver.name,
+                                            'participantRole': 'Driver',
+                                          },
+                                        );
+                                        final conv = res['conversation'];
+                                        if (conv is Map) {
+                                          convId = (conv['id'] ?? conv['_id'] ?? '').toString();
+                                        }
+                                      } catch (_) {}
+                                    }
+                                    if (!mounted) return;
+                                    if (convId != null && convId.isNotEmpty) {
+                                      setState(() => _conversationId = convId);
                                       widget.onOpenChat!(
                                         OwnerConversationItem(
-                                          id: _conversationId!,
+                                          id: convId,
                                           name: driver.name,
                                           initials: driver.initials,
                                           lastMessage: '',
@@ -368,29 +389,33 @@ class _OwnerDriverDetailsScreenState extends State<OwnerDriverDetailsScreen> {
                                 mainAxisAlignment:
                                     MainAxisAlignment.spaceBetween,
                                 children: [
-                                  Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        load.route,
-                                        style: TextStyle(
-                                          fontSize: 14,
-                                          fontWeight: FontWeight.w700,
-                                          color: theme.text,
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          load.route,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.w700,
+                                            color: theme.text,
+                                          ),
                                         ),
-                                      ),
-                                      const SizedBox(height: 4),
-                                      Text(
-                                        '${load.id} | ${load.date}',
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w600,
-                                          color: theme.textSecondary,
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          '${load.id} | ${load.date}',
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w600,
+                                            color: theme.textSecondary,
+                                          ),
                                         ),
-                                      ),
-                                    ],
+                                      ],
+                                    ),
                                   ),
+                                  const SizedBox(width: 8),
                                   Text(
                                     load.amount,
                                     style: TextStyle(

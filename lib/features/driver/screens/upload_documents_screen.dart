@@ -25,15 +25,19 @@ class _UploadDocumentsScreenState extends State<UploadDocumentsScreen> {
 
   Future<void> _loadStatus() async {
     try {
-      final res = await PortalApi.get('/driver/documents/upload-status');
+      final res = await PortalApi.get(
+        widget.loadId != null && widget.loadId!.isNotEmpty
+            ? '/driver/documents/upload-status?loadId=${widget.loadId}'
+            : '/driver/documents/upload-status',
+      );
       if (!mounted) return;
       final docs = res['documents'];
-      if (docs is Map) {
-        setState(() {
-          _bolUploaded = docs['bol']?['uploaded'] == true;
-          _photoUploaded = docs['photo']?['uploaded'] == true;
-        });
-      }
+      setState(() {
+        _bolUploaded = res['bolUploaded'] == true ||
+            (docs is Map && docs['bol']?['uploaded'] == true);
+        _photoUploaded = res['photoUploaded'] == true ||
+            (docs is Map && docs['photo']?['uploaded'] == true);
+      });
     } catch (_) {}
   }
 
@@ -242,7 +246,7 @@ class _UploadDocumentsScreenState extends State<UploadDocumentsScreen> {
                         ? theme.success.withValues(alpha: 0.12)
                         : theme.primary.withValues(alpha: 0.12),
                     subtitle:
-                        _photoUploaded ? 'Uploaded' : 'Tap to upload BOL',
+                        _photoUploaded ? 'Uploaded' : 'Tap to upload photo',
                     format: 'Support format: JPG or PNG',
                     onTap: () => _promptUpload(
                       'photo',
