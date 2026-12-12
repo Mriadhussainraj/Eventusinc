@@ -51,8 +51,8 @@ class _DriverSupportScreenState extends State<DriverSupportScreen> {
       builder: (ctx) {
         return StatefulBuilder(
           builder: (ctx, setModalState) {
-            final theme = context.appTheme;
-            final isDark = context.isDarkTheme;
+            final theme = ctx.appTheme;
+            final isDark = ctx.isDarkTheme;
 
             return Padding(
               padding: EdgeInsets.only(
@@ -250,7 +250,7 @@ class _DriverSupportScreenState extends State<DriverSupportScreen> {
                                 final subj = subjectController.text.trim();
                                 final desc = descController.text.trim();
                                 if (subj.isEmpty || desc.isEmpty) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
+                                  ScaffoldMessenger.of(ctx).showSnackBar(
                                     const SnackBar(
                                       content: Text('Subject and description are required'),
                                     ),
@@ -264,6 +264,7 @@ class _DriverSupportScreenState extends State<DriverSupportScreen> {
                                     'priority': priority.replaceAll(' Priority', ''),
                                   });
                                   if (!ctx.mounted || !mounted) return;
+                                  FocusManager.instance.primaryFocus?.unfocus();
                                   Navigator.of(ctx).pop();
                                   ScaffoldMessenger.of(context).showSnackBar(
                                     const SnackBar(
@@ -271,8 +272,8 @@ class _DriverSupportScreenState extends State<DriverSupportScreen> {
                                     ),
                                   );
                                 } catch (e) {
-                                  if (!mounted) return;
-                                  ScaffoldMessenger.of(context).showSnackBar(
+                                  if (!ctx.mounted) return;
+                                  ScaffoldMessenger.of(ctx).showSnackBar(
                                     SnackBar(content: Text(e.toString())),
                                   );
                                 }
@@ -300,8 +301,11 @@ class _DriverSupportScreenState extends State<DriverSupportScreen> {
         );
       },
     ).whenComplete(() {
-      subjectController.dispose();
-      descController.dispose();
+      FocusManager.instance.primaryFocus?.unfocus();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        subjectController.dispose();
+        descController.dispose();
+      });
     });
   }
 

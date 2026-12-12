@@ -104,7 +104,11 @@ class _GlobalHeaderState extends State<GlobalHeader> {
     ).then((value) {
       if (!mounted || value == null) return;
       if (value == 'logout') {
-        context.auth.logout();
+        final auth = context.auth;
+        FocusManager.instance.primaryFocus?.unfocus();
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          auth.logout();
+        });
       } else {
         widget.onNavigate?.call(value);
       }

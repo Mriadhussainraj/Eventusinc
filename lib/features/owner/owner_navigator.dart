@@ -370,8 +370,12 @@ class _OwnerNavigatorState extends State<OwnerNavigator> {
                       Builder(
                         builder: (ctx) => InkWell(
                           onTap: () {
+                            final auth = ctx.auth;
+                            FocusManager.instance.primaryFocus?.unfocus();
                             Navigator.of(ctx).pop();
-                            context.auth.logout();
+                            WidgetsBinding.instance.addPostFrameCallback((_) {
+                              auth.logout();
+                            });
                           },
                           child: Padding(
                             padding: const EdgeInsets.symmetric(

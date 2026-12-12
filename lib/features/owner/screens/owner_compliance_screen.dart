@@ -1122,7 +1122,10 @@ class _OwnerComplianceUploadModalState
         ],
       ),
     );
-    ctrl.dispose();
+    FocusManager.instance.primaryFocus?.unfocus();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      ctrl.dispose();
+    });
     if (chosen != null && chosen.isNotEmpty && mounted) {
       setState(() => _selectedFileName = chosen);
     }

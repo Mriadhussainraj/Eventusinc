@@ -1552,4 +1552,78 @@ void main() {
       expect(tester.takeException(), isNull, reason: 'Owner Assign modal 360x640');
     },
   );
+
+  testWidgets(
+    'IME focus + modal disposal + auth/theme transitions do not throw _dependents.isEmpty or build scope errors',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final auth = AuthController(persistSession: false);
+      final theme = ThemeController();
+
+      await tester.pumpWidget(
+        EventusApp(authController: auth, themeController: theme),
+      );
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Skip'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Owner Operator'));
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pumpAndSettle();
+
+      // Focus Email TextField (activating IME) and transition straight into authenticated Owner portal
+      await tester.tap(find.byType(TextField).first);
+      await tester.enterText(find.byType(TextField).first, 'owner@eventus.com');
+      await tester.pump();
+
+      await auth.login(
+        <String, dynamic>{
+          '_id': 'o1',
+          'name': 'Numan Zafar',
+          'email': 'owner@eventus.com',
+          'role': UserRole.ownerOperator,
+        },
+        'test-token',
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Hi, Numan'), findsOneWidget);
+
+      // Navigate via Drawer to Settings, open Change Password modal, focus TextField, toggle theme & dismiss
+      await tester.tap(find.byIcon(Icons.menu));
+      await tester.pumpAndSettle();
+      await _scrollAndTap(
+        tester,
+        find.text('Settings'),
+        within: find.byType(Drawer),
+      );
+      await _scrollAndTap(tester, find.text('Change Password'));
+      await tester.tap(find.byType(TextField).first);
+      await tester.enterText(find.byType(TextField).first, 'oldpass1');
+      theme.toggleTheme();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      // Sign Out from Drawer while authenticated without tearing down active overlay dependents
+      await tester.tap(find.byIcon(Icons.menu));
+      await tester.pumpAndSettle();
+      await _scrollAndTap(
+        tester,
+        find.text('Sign Out'),
+        within: find.byType(Drawer),
+      );
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.byType(OnboardingScreen), findsOneWidget);
+    },
+  );
 }

@@ -79,6 +79,7 @@ class _DriverNavigatorState extends State<DriverNavigator> {
   }
 
   void _pushHomeSubScreen(String routeKey) {
+    if (!mounted) return;
     final nav = _homeNavKey.currentState;
     if (nav == null) return;
     Widget? screen;

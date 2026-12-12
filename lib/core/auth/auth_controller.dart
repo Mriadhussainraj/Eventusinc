@@ -72,6 +72,7 @@ class AuthController extends ChangeNotifier {
   }
 
   Future<void> login(Map<String, dynamic> userData, String authToken) async {
+    FocusManager.instance.primaryFocus?.unfocus();
     final resolvedRole =
         userData['role']?.toString() ?? _userRole ?? UserRole.driver;
     final storedUser = <String, dynamic>{
@@ -150,6 +151,7 @@ class AuthController extends ChangeNotifier {
   }
 
   Future<void> logout() async {
+    FocusManager.instance.primaryFocus?.unfocus();
     if (persistSession &&
         _token != null &&
         _token!.isNotEmpty &&

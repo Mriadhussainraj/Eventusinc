@@ -86,8 +86,8 @@ class _OwnerSupportScreenState extends State<OwnerSupportScreen> {
       builder: (ctx) {
         return StatefulBuilder(
           builder: (ctx, setModalState) {
-            final theme = context.appTheme;
-            final isDark = context.isDarkTheme;
+            final theme = ctx.appTheme;
+            final isDark = ctx.isDarkTheme;
 
             return Dialog(
               backgroundColor: theme.card,
@@ -304,7 +304,7 @@ class _OwnerSupportScreenState extends State<OwnerSupportScreen> {
                                 final subj = subjectCtrl.text.trim();
                                 final desc = descCtrl.text.trim();
                                 if (subj.isEmpty || desc.isEmpty) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
+                                  ScaffoldMessenger.of(ctx).showSnackBar(
                                     const SnackBar(
                                       content: Text('Subject and description are required'),
                                     ),
@@ -318,11 +318,12 @@ class _OwnerSupportScreenState extends State<OwnerSupportScreen> {
                                     'priority': priority,
                                   });
                                   if (!ctx.mounted || !mounted) return;
+                                  FocusManager.instance.primaryFocus?.unfocus();
                                   Navigator.of(ctx).pop();
                                   await _loadSupport();
                                 } catch (e) {
-                                  if (!mounted) return;
-                                  ScaffoldMessenger.of(context).showSnackBar(
+                                  if (!ctx.mounted) return;
+                                  ScaffoldMessenger.of(ctx).showSnackBar(
                                     SnackBar(content: Text(e.toString())),
                                   );
                                 }
@@ -348,8 +349,11 @@ class _OwnerSupportScreenState extends State<OwnerSupportScreen> {
         );
       },
     ).whenComplete(() {
-      subjectCtrl.dispose();
-      descCtrl.dispose();
+      FocusManager.instance.primaryFocus?.unfocus();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        subjectCtrl.dispose();
+        descCtrl.dispose();
+      });
     });
   }
 

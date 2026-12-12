@@ -223,8 +223,8 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
       builder: (ctx) {
         return StatefulBuilder(
           builder: (ctx, setModalState) {
-            final theme = context.appTheme;
-            final isDark = context.isDarkTheme;
+            final theme = ctx.appTheme;
+            final isDark = ctx.isDarkTheme;
 
             if (_availableLoads.isEmpty || _availableDrivers.isEmpty) {
               return Dialog(
@@ -587,7 +587,9 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
                                         _loadDashboard();
                                       }
                                     } catch (e) {
-                                      setModalState(() => submitting = false);
+                                      if (ctx.mounted) {
+                                        setModalState(() => submitting = false);
+                                      }
                                       if (mounted) {
                                         ScaffoldMessenger.of(context)
                                             .showSnackBar(

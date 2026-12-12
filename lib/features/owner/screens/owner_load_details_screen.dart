@@ -110,7 +110,7 @@ class _OwnerLoadDetailsScreenState extends State<OwnerLoadDetailsScreen> {
       context: context,
       backgroundColor: Colors.transparent,
       builder: (ctx) {
-        final theme = context.appTheme;
+        final theme = ctx.appTheme;
         return Container(
           padding: const EdgeInsets.fromLTRB(24, 24, 24, 40),
           decoration: BoxDecoration(

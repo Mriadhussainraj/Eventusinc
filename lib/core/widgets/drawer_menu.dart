@@ -247,8 +247,12 @@ class DrawerMenu extends StatelessWidget {
                   Container(height: 1, color: const Color(0xFF1E2C41)),
                   InkWell(
                     onTap: () {
+                      final auth = context.auth;
+                      FocusManager.instance.primaryFocus?.unfocus();
                       Navigator.of(context).pop();
-                      context.auth.logout();
+                      WidgetsBinding.instance.addPostFrameCallback((_) {
+                        auth.logout();
+                      });
                     },
                     child: const Padding(
                       padding: EdgeInsets.symmetric(

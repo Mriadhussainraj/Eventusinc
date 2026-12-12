@@ -125,11 +125,14 @@ class _DriverProfileScreenState extends State<DriverProfileScreen> {
         }
       }
     }
-    nameCtrl.dispose();
-    phoneCtrl.dispose();
-    licCtrl.dispose();
-    cdlCtrl.dispose();
-    truckCtrl.dispose();
+    FocusManager.instance.primaryFocus?.unfocus();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      nameCtrl.dispose();
+      phoneCtrl.dispose();
+      licCtrl.dispose();
+      cdlCtrl.dispose();
+      truckCtrl.dispose();
+    });
   }
 
   @override

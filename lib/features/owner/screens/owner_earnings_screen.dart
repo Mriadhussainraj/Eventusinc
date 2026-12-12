@@ -153,7 +153,7 @@ class _OwnerEarningsScreenState extends State<OwnerEarningsScreen> {
       builder: (ctx) {
         return StatefulBuilder(
           builder: (ctx, setModalState) {
-            final theme = context.appTheme;
+            final theme = ctx.appTheme;
 
             return Dialog(
               backgroundColor: theme.card,

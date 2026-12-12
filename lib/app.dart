@@ -25,6 +25,9 @@ class _EventusAppState extends State<EventusApp> {
   late final AuthController _authController;
   late final bool _ownsTheme;
   late final bool _ownsAuth;
+  final GlobalKey<NavigatorState> _rootNavigatorKey =
+      GlobalKey<NavigatorState>();
+  String _lastAuthKey = '';
 
   @override
   void initState() {
@@ -33,10 +36,30 @@ class _EventusAppState extends State<EventusApp> {
     _ownsAuth = widget.authController == null;
     _themeController = widget.themeController ?? ThemeController();
     _authController = widget.authController ?? AuthController();
+    _lastAuthKey = _computeAuthKey();
+    _authController.addListener(_handleAuthChanged);
+  }
+
+  String _computeAuthKey() => _authController.isLoading
+      ? 'loading'
+      : _authController.isAuthenticated
+          ? 'auth_${_authController.userRole}'
+          : 'guest';
+
+  void _handleAuthChanged() {
+    final nextKey = _computeAuthKey();
+    if (nextKey == _lastAuthKey) return;
+    _lastAuthKey = nextKey;
+    FocusManager.instance.primaryFocus?.unfocus();
+    final nav = _rootNavigatorKey.currentState;
+    if (nav != null && nav.canPop()) {
+      nav.popUntil((route) => route.isFirst);
+    }
   }
 
   @override
   void dispose() {
+    _authController.removeListener(_handleAuthChanged);
     if (_ownsTheme) _themeController.dispose();
     if (_ownsAuth) _authController.dispose();
     super.dispose();
@@ -49,22 +72,21 @@ class _EventusAppState extends State<EventusApp> {
       child: AuthScope(
         controller: _authController,
         child: ListenableBuilder(
-          listenable: Listenable.merge([_themeController, _authController]),
+          listenable: _themeController,
           builder: (context, _) {
             final isDark = _themeController.isDark;
-            SystemChrome.setSystemUIOverlayStyle(
-              isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
-            );
-            final appKey = _authController.isLoading
-                ? 'loading'
-                : _authController.isAuthenticated
-                    ? 'auth_${_authController.userRole}'
-                    : 'guest';
             return MaterialApp(
-              key: ValueKey<String>(appKey),
+              navigatorKey: _rootNavigatorKey,
               debugShowCheckedModeBanner: false,
               title: 'Eventus Inc',
               theme: _themeController.toMaterialTheme(),
+              builder: (context, child) =>
+                  AnnotatedRegion<SystemUiOverlayStyle>(
+                value: isDark
+                    ? SystemUiOverlayStyle.light
+                    : SystemUiOverlayStyle.dark,
+                child: child ?? const SizedBox.shrink(),
+              ),
               home: _RootNavigator(auth: _authController),
             );
           },
@@ -81,33 +103,47 @@ class _RootNavigator extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (auth.isLoading) {
-      return const Scaffold(
-        backgroundColor: Colors.white,
-        body: Center(
-          child: CircularProgressIndicator(color: Color(0xFFCAA052)),
-        ),
-      );
-    }
+    return ListenableBuilder(
+      listenable: auth,
+      builder: (context, _) {
+        if (auth.isLoading) {
+          return const Scaffold(
+            key: ValueKey<String>('root_loading'),
+            backgroundColor: Colors.white,
+            body: Center(
+              child: CircularProgressIndicator(color: Color(0xFFCAA052)),
+            ),
+          );
+        }
 
-    if (!auth.isAuthenticated) {
-      return const _AuthFlowNavigator();
-    }
+        if (!auth.isAuthenticated) {
+          return const _AuthFlowNavigator(
+            key: ValueKey<String>('root_guest'),
+          );
+        }
 
-    if (auth.userRole == UserRole.driver) {
-      return const DriverNavigator();
-    }
+        if (auth.userRole == UserRole.driver) {
+          return const DriverNavigator(
+            key: ValueKey<String>('root_driver'),
+          );
+        }
 
-    if (auth.userRole == UserRole.ownerOperator) {
-      return const OwnerNavigator();
-    }
+        if (auth.userRole == UserRole.ownerOperator) {
+          return const OwnerNavigator(
+            key: ValueKey<String>('root_owner'),
+          );
+        }
 
-    return const _AuthFlowNavigator();
+        return const _AuthFlowNavigator(
+          key: ValueKey<String>('root_fallback'),
+        );
+      },
+    );
   }
 }
 
 class _AuthFlowNavigator extends StatefulWidget {
-  const _AuthFlowNavigator();
+  const _AuthFlowNavigator({super.key});
 
   @override
   State<_AuthFlowNavigator> createState() => _AuthFlowNavigatorState();

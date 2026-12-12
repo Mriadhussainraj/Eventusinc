@@ -59,8 +59,8 @@ class _DriverSettingsScreenState extends State<DriverSettingsScreen> {
       builder: (ctx) {
         return StatefulBuilder(
           builder: (ctx, setModalState) {
-            final theme = context.appTheme;
-            final isDark = context.isDarkTheme;
+            final theme = ctx.appTheme;
+            final isDark = ctx.isDarkTheme;
             return Padding(
               padding: EdgeInsets.only(
                 bottom: MediaQuery.viewInsetsOf(ctx).bottom,
@@ -185,7 +185,7 @@ class _DriverSettingsScreenState extends State<DriverSettingsScreen> {
                                   final curr = currentController.text.trim();
                                   final next = newController.text.trim();
                                   if (curr.isEmpty || next.length < 6) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
+                                    ScaffoldMessenger.of(ctx).showSnackBar(
                                       const SnackBar(
                                         content: Text(
                                           'Enter current password and a new password (min 6 chars).',
@@ -200,14 +200,15 @@ class _DriverSettingsScreenState extends State<DriverSettingsScreen> {
                                       'newPassword': next,
                                     });
                                     if (!ctx.mounted || !mounted) return;
+                                    FocusManager.instance.primaryFocus?.unfocus();
                                     Navigator.of(ctx).pop();
                                     setState(() => _lastChangedLabel = 'Last changed today');
                                     ScaffoldMessenger.of(context).showSnackBar(
                                       const SnackBar(content: Text('Password updated')),
                                     );
                                   } catch (e) {
-                                    if (!mounted) return;
-                                    ScaffoldMessenger.of(context).showSnackBar(
+                                    if (!ctx.mounted) return;
+                                    ScaffoldMessenger.of(ctx).showSnackBar(
                                       SnackBar(content: Text(e.toString())),
                                     );
                                   }
@@ -239,8 +240,11 @@ class _DriverSettingsScreenState extends State<DriverSettingsScreen> {
         );
       },
     ).whenComplete(() {
-      currentController.dispose();
-      newController.dispose();
+      FocusManager.instance.primaryFocus?.unfocus();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        currentController.dispose();
+        newController.dispose();
+      });
     });
   }
 

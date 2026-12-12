@@ -76,7 +76,7 @@ class _OwnerSettingsScreenState extends State<OwnerSettingsScreen> {
       builder: (ctx) {
         return StatefulBuilder(
           builder: (ctx, setModalState) {
-            final theme = context.appTheme;
+            final theme = ctx.appTheme;
             return Dialog(
               backgroundColor: theme.card,
               shape: RoundedRectangleBorder(
@@ -139,18 +139,24 @@ class _OwnerSettingsScreenState extends State<OwnerSettingsScreen> {
                             height: 56,
                             child: OutlinedButton(
                               style: OutlinedButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                ),
                                 side: BorderSide(color: theme.border),
                                 shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(16),
                                 ),
                               ),
                               onPressed: () => Navigator.of(ctx).pop(),
-                              child: Text(
-                                'Cancel',
-                                style: TextStyle(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w800,
-                                  color: theme.textSecondary,
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  'Cancel',
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w800,
+                                    color: theme.textSecondary,
+                                  ),
                                 ),
                               ),
                             ),
@@ -163,6 +169,9 @@ class _OwnerSettingsScreenState extends State<OwnerSettingsScreen> {
                             height: 56,
                             child: ElevatedButton.icon(
                               style: ElevatedButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                ),
                                 backgroundColor: theme.primary,
                                 foregroundColor: theme.white,
                                 shape: RoundedRectangleBorder(
@@ -175,7 +184,7 @@ class _OwnerSettingsScreenState extends State<OwnerSettingsScreen> {
                                 final next = newCtrl.text.trim();
                                 final conf = confirmCtrl.text.trim();
                                 if (curr.isEmpty || next.length < 6 || next != conf) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
+                                  ScaffoldMessenger.of(ctx).showSnackBar(
                                     const SnackBar(
                                       content: Text('Check passwords (min 6 chars and matching).'),
                                     ),
@@ -188,21 +197,25 @@ class _OwnerSettingsScreenState extends State<OwnerSettingsScreen> {
                                     'newPassword': next,
                                   });
                                   if (!ctx.mounted || !mounted) return;
+                                  FocusManager.instance.primaryFocus?.unfocus();
                                   Navigator.of(ctx).pop();
                                   setState(() => _lastChangedLabel = 'Last changed today');
                                 } catch (e) {
-                                  if (!mounted) return;
-                                  ScaffoldMessenger.of(context).showSnackBar(
+                                  if (!ctx.mounted) return;
+                                  ScaffoldMessenger.of(ctx).showSnackBar(
                                     SnackBar(content: Text(e.toString())),
                                   );
                                 }
                               },
                               icon: const Icon(Icons.save_outlined, size: 18),
-                              label: const Text(
-                                'Update Password',
-                                style: TextStyle(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w800,
+                              label: const FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  'Update Password',
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w800,
+                                  ),
                                 ),
                               ),
                             ),
@@ -219,9 +232,12 @@ class _OwnerSettingsScreenState extends State<OwnerSettingsScreen> {
         );
       },
     ).whenComplete(() {
-      currCtrl.dispose();
-      newCtrl.dispose();
-      confirmCtrl.dispose();
+      FocusManager.instance.primaryFocus?.unfocus();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        currCtrl.dispose();
+        newCtrl.dispose();
+        confirmCtrl.dispose();
+      });
     });
   }
 
@@ -528,28 +544,31 @@ class _OwnerSettingsScreenState extends State<OwnerSettingsScreen> {
                             child: Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      'Change Password',
-                                      style: TextStyle(
-                                        fontSize: 15,
-                                        fontWeight: FontWeight.w800,
-                                        color: theme.text,
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'Change Password',
+                                        style: TextStyle(
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.w800,
+                                          color: theme.text,
+                                        ),
                                       ),
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      _lastChangedLabel,
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w500,
-                                        color: theme.textSecondary,
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        _lastChangedLabel,
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w500,
+                                          color: theme.textSecondary,
+                                        ),
                                       ),
-                                    ),
-                                  ],
+                                    ],
+                                  ),
                                 ),
+                                const SizedBox(width: 8),
                                 Icon(
                                   Icons.chevron_right,
                                   size: 18,
@@ -607,28 +626,31 @@ class _OwnerSettingsScreenState extends State<OwnerSettingsScreen> {
                           child: Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'Active Sessions',
-                                    style: TextStyle(
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.w800,
-                                      color: theme.text,
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Active Sessions',
+                                      style: TextStyle(
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w800,
+                                        color: theme.text,
+                                      ),
                                     ),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    _activeSessionsLabel,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w500,
-                                      color: theme.textSecondary,
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      _activeSessionsLabel,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w500,
+                                        color: theme.textSecondary,
+                                      ),
                                     ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
+                              const SizedBox(width: 8),
                               Icon(
                                 Icons.chevron_right,
                                 size: 18,

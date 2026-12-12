@@ -99,7 +99,10 @@ class _TripStatusScreenState extends State<TripStatusScreen> {
       ),
     );
     final fileName = nameController.text.trim();
-    nameController.dispose();
+    FocusManager.instance.primaryFocus?.unfocus();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      nameController.dispose();
+    });
     if (confirmed != true || fileName.isEmpty) return;
 
     try {
