@@ -22,6 +22,7 @@ class _DriverProfileScreenState extends State<DriverProfileScreen> {
   String _licenseNumber = '';
   String _cdlClass = '';
   String _truckId = '';
+  String _availability = 'Available';
 
   static const List<({String title, IconData icon, String screen})> _menuItems =
       [
@@ -72,6 +73,8 @@ class _DriverProfileScreenState extends State<DriverProfileScreen> {
         _licenseNumber = (creds['licenseNumber'] ?? '').toString();
         _cdlClass = (creds['cdlClass'] ?? '').toString();
         _truckId = (creds['truckId'] ?? '').toString();
+        final avail = (p['availabilityStatus'] ?? 'Available').toString();
+        if (avail.isNotEmpty) _availability = avail;
       });
     } catch (_) {}
   }
@@ -84,27 +87,44 @@ class _DriverProfileScreenState extends State<DriverProfileScreen> {
     final licCtrl = TextEditingController(text: _licenseNumber);
     final cdlCtrl = TextEditingController(text: _cdlClass);
     final truckCtrl = TextEditingController(text: _truckId);
+    const availChoices = ['Available', 'Resting', 'Offline', 'On Route'];
+    String selectedAvailability = availChoices.contains(_availability) ? _availability : 'Available';
 
     final saved = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Edit Profile'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Name')),
-              TextField(controller: phoneCtrl, decoration: const InputDecoration(labelText: 'Phone')),
-              TextField(controller: licCtrl, decoration: const InputDecoration(labelText: 'License')),
-              TextField(controller: cdlCtrl, decoration: const InputDecoration(labelText: 'CDL Class')),
-              TextField(controller: truckCtrl, decoration: const InputDecoration(labelText: 'Truck #')),
-            ],
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Edit Profile'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Name')),
+                TextField(controller: phoneCtrl, decoration: const InputDecoration(labelText: 'Phone')),
+                TextField(controller: licCtrl, decoration: const InputDecoration(labelText: 'License')),
+                TextField(controller: cdlCtrl, decoration: const InputDecoration(labelText: 'CDL Class')),
+                TextField(controller: truckCtrl, decoration: const InputDecoration(labelText: 'Truck #')),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  initialValue: selectedAvailability,
+                  decoration: const InputDecoration(labelText: 'Availability'),
+                  items: const ['Available', 'Resting', 'Offline', 'On Route']
+                      .map((st) => DropdownMenuItem(value: st, child: Text(st)))
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) {
+                      setDialogState(() => selectedAvailability = v);
+                    }
+                  },
+                ),
+              ],
+            ),
           ),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
+            TextButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Save')),
+          ],
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
-          TextButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Save')),
-        ],
       ),
     );
     if (saved == true) {
@@ -112,6 +132,7 @@ class _DriverProfileScreenState extends State<DriverProfileScreen> {
         await PortalApi.patch('/driver/profile', {
           'name': nameCtrl.text.trim(),
           'phone': phoneCtrl.text.trim(),
+          'availabilityStatus': selectedAvailability,
           'credentials': {
             'licenseNumber': licCtrl.text.trim(),
             'cdlClass': cdlCtrl.text.trim(),
@@ -235,6 +256,7 @@ class _DriverProfileScreenState extends State<DriverProfileScreen> {
               ('Name', name),
               ('Email', email.isNotEmpty ? email : '-'),
               ('Phone', _phone.isNotEmpty ? _phone : '-'),
+              ('Availability', _availability),
             ],
           ),
 

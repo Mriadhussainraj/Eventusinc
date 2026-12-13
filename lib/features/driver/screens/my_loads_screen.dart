@@ -35,9 +35,11 @@ class _MyLoadsScreenState extends State<MyLoadsScreen> {
   String _activeFilter = 'All';
   bool _loading = true;
   List<DriverLoadItem> _loadData = [];
+  List<Map<String, dynamic>> _offers = [];
 
   static const List<String> _filters = [
     'All',
+    'Offers',
     'In Transit',
     'Assigned',
     'Delivered',
@@ -52,9 +54,20 @@ class _MyLoadsScreenState extends State<MyLoadsScreen> {
   Future<void> _fetchLoads() async {
     try {
       final res = await PortalApi.get('/driver/loads');
+      List<Map<String, dynamic>> offersList = const [];
+      try {
+        final offerRes = await PortalApi.get('/driver/offers');
+        offersList = ((offerRes['offers'] as List?) ?? const [])
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+      } catch (_) {
+        offersList = const [];
+      }
       if (!mounted) return;
       final list = (res['loads'] as List?) ?? const [];
       setState(() {
+        _offers = offersList;
         _loadData = list.whereType<Map>().map((l) => DriverLoadItem(
               id: (l['loadId'] ?? l['id'] ?? '').toString(),
               status: (l['status'] ?? 'Assigned').toString(),
@@ -71,13 +84,191 @@ class _MyLoadsScreenState extends State<MyLoadsScreen> {
     }
   }
 
+  Future<void> _acceptOffer(Map<String, dynamic> offer) async {
+    final offerKey = (offer['offerCode'] ?? offer['id'] ?? '').toString();
+    try {
+      final res = await PortalApi.post('/driver/offers/$offerKey/accept', {});
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text((res['message'] ?? 'Offer accepted').toString())),
+      );
+      await _fetchLoads();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+      }
+    }
+  }
+
+  Future<void> _rejectOffer(Map<String, dynamic> offer) async {
+    final offerKey = (offer['offerCode'] ?? offer['id'] ?? '').toString();
+    try {
+      final res = await PortalApi.post('/driver/offers/$offerKey/reject', {});
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text((res['message'] ?? 'Offer rejected').toString())),
+      );
+      await _fetchLoads();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+      }
+    }
+  }
+
+  Future<void> _bidOnOffer(Map<String, dynamic> offer) async {
+    final offerKey = (offer['offerCode'] ?? offer['id'] ?? '').toString();
+    final bidCtrl = TextEditingController(text: (offer['offeredRate'] ?? '').toString());
+    final noteCtrl = TextEditingController();
+    final submitted = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Submit Bid (${offer['loadId'] ?? offerKey})'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Allowed range: \$${offer['minBidAmount']} - \$${offer['maxBidAmount']}'),
+            const SizedBox(height: 8),
+            TextField(
+              controller: bidCtrl,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'Bid Amount (\$)'),
+            ),
+            TextField(
+              controller: noteCtrl,
+              decoration: const InputDecoration(labelText: 'Note (optional)'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Submit Bid')),
+        ],
+      ),
+    );
+    if (submitted == true) {
+      final amt = double.tryParse(bidCtrl.text.trim());
+      if (amt != null && amt > 0) {
+        try {
+          final res = await PortalApi.post('/driver/offers/$offerKey/bid', {
+            'bidAmount': amt,
+            'note': noteCtrl.text.trim(),
+          });
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text((res['message'] ?? 'Bid submitted').toString())),
+          );
+          await _fetchLoads();
+        } catch (e) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+          }
+        }
+      }
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      bidCtrl.dispose();
+      noteCtrl.dispose();
+    });
+  }
+
+  Widget _buildOfferCard(Map<String, dynamic> offer) {
+    final theme = context.appTheme;
+    final loadSum = offer['loadSummary'] is Map ? Map<String, dynamic>.from(offer['loadSummary'] as Map) : const <String, dynamic>{};
+    final status = (offer['status'] ?? 'Pending').toString();
+    final canAct = status == 'Pending' && offer['isExpired'] != true;
+    final history = (offer['decisionHistory'] as List?) ?? const [];
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 15),
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: theme.card,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: theme.primary.withValues(alpha: 0.35)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                '${offer['offerCode'] ?? 'OFFER'} • $status',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: theme.primary),
+              ),
+              Text(
+                (offer['offeredRateFormatted'] ?? '\$${offer['offeredRate'] ?? 0}').toString(),
+                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: theme.text),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            '${loadSum['origin'] ?? offer['loadId']} → ${loadSum['destination'] ?? ''}',
+            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: theme.text),
+          ),
+          if (offer['bidAmountFormatted'] != null) ...[
+            const SizedBox(height: 4),
+            Text('Your Bid: ${offer['bidAmountFormatted']}', style: TextStyle(fontSize: 13, color: theme.textSecondary)),
+          ],
+          if (history.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              'Last Decision: ${(history.last as Map)['action'] ?? ''}',
+              style: TextStyle(fontSize: 12, color: theme.textSecondary),
+            ),
+          ],
+          if (canAct) ...[
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: ElevatedButton(
+                    style: ElevatedButton.styleFrom(backgroundColor: theme.primary, foregroundColor: Colors.white),
+                    onPressed: () => _acceptOffer(offer),
+                    child: const Text('Accept'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                if (offer['allowBid'] != false)
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () => _bidOnOffer(offer),
+                      child: const Text('Bid'),
+                    ),
+                  ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton(
+                    style: OutlinedButton.styleFrom(foregroundColor: theme.danger),
+                    onPressed: () => _rejectOffer(offer),
+                    child: const Text('Reject'),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = context.appTheme;
     final isDark = context.isDarkTheme;
     final filtered = _activeFilter == 'All'
         ? _loadData
-        : _loadData.where((item) => item.status == _activeFilter).toList();
+        : _activeFilter == 'Offers'
+            ? const <DriverLoadItem>[]
+            : _loadData.where((item) => item.status == _activeFilter).toList();
+    final visibleOffers = _activeFilter == 'Offers'
+        ? _offers
+        : _activeFilter == 'All'
+            ? _offers.where((o) => o['status'] == 'Pending' || o['status'] == 'Bid Submitted').toList()
+            : const <Map<String, dynamic>>[];
 
     return Container(
       color: theme.background,
@@ -126,21 +317,28 @@ class _MyLoadsScreenState extends State<MyLoadsScreen> {
           Expanded(
             child: _loading
                 ? const Center(child: CircularProgressIndicator())
-                : filtered.isEmpty
+                : filtered.isEmpty && visibleOffers.isEmpty
                     ? EmptyStateBox(
                         icon: Icons.inventory_2_outlined,
-                        title: _activeFilter == 'All'
-                            ? 'No loads assigned'
-                            : 'No $_activeFilter loads',
-                        subtitle: 'Assigned loads from dispatch will appear here',
+                        title: _activeFilter == 'Offers'
+                            ? 'No load offers'
+                            : _activeFilter == 'All'
+                                ? 'No loads assigned'
+                                : 'No $_activeFilter loads',
+                        subtitle: _activeFilter == 'Offers'
+                            ? 'Offers from dispatch will appear here'
+                            : 'Assigned loads from dispatch will appear here',
                       )
                     : RefreshIndicator(
                         onRefresh: _fetchLoads,
                         child: ListView.builder(
                           padding: const EdgeInsets.fromLTRB(15, 10, 15, 100),
-                          itemCount: filtered.length,
+                          itemCount: visibleOffers.length + filtered.length,
                           itemBuilder: (_, index) {
-                            final item = filtered[index];
+                            if (index < visibleOffers.length) {
+                              return _buildOfferCard(visibleOffers[index]);
+                            }
+                            final item = filtered[index - visibleOffers.length];
                             final badgeBg = item.status == 'In Transit'
                                 ? (isDark
                                     ? const Color(0xFF10B981).withValues(alpha: 0.15)

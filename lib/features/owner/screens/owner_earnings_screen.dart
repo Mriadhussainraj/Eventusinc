@@ -38,8 +38,17 @@ class _OwnerEarningsScreenState extends State<OwnerEarningsScreen> {
   String _instantPayoutFeeLabel = '1.5% fee';
 
   List<Map<String, dynamic>> _savedMethods = [];
-  List<({String id, String date, String amount, String status})>
-      _payoutHistory = [];
+  List<({
+    String id,
+    String date,
+    String amount,
+    String status,
+    String grossPay,
+    String dispatchFee,
+    String detentionCharge,
+    String finalSettlement,
+    String approvalStatus,
+  })> _payoutHistory = [];
   List<({String label, double value})> _weeklyData = [];
   List<({String label, double value})> _monthlyData = [];
 
@@ -132,6 +141,11 @@ class _OwnerEarningsScreenState extends State<OwnerEarningsScreen> {
           date: (m['date'] ?? '').toString(),
           amount: (m['amountFormatted'] ?? m['amount'] ?? r'$0').toString(),
           status: (m['status'] ?? 'Pending').toString(),
+          grossPay: (m['grossPay'] ?? m['amount'] ?? 0).toString(),
+          dispatchFee: (m['dispatchFee'] ?? 0).toString(),
+          detentionCharge: (m['detentionCharge'] ?? 0).toString(),
+          finalSettlement: (m['finalSettlementFormatted'] ?? m['amountFormatted'] ?? r'$0').toString(),
+          approvalStatus: (m['approvalStatus'] ?? m['status'] ?? 'Pending Approval').toString(),
         );
       }).toList();
 
@@ -914,12 +928,12 @@ class _OwnerEarningsScreenState extends State<OwnerEarningsScreen> {
                                           await PortalApi.getRaw(
                                             '/owner/payouts/${p.id}/receipt',
                                           );
-                                          if (context.mounted) {
+                                            if (context.mounted) {
                                             ScaffoldMessenger.of(context)
                                                 .showSnackBar(
                                               SnackBar(
                                                 content: Text(
-                                                  'Receipt downloaded for ${p.id}',
+                                                  'Receipt downloaded for ${p.id} · Final ${p.finalSettlement} (${p.approvalStatus})',
                                                 ),
                                               ),
                                             );

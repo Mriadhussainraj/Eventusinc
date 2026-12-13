@@ -12,6 +12,7 @@ class _DriverComplianceDoc {
     required this.expiry,
     required this.status,
     this.actionLabel,
+    this.rejectionReason = '',
   });
 
   final String id;
@@ -20,6 +21,7 @@ class _DriverComplianceDoc {
   final String expiry;
   final String status;
   final String? actionLabel;
+  final String rejectionReason;
 }
 
 class DriverComplianceScreen extends StatefulWidget {
@@ -61,6 +63,7 @@ class _DriverComplianceScreenState extends State<DriverComplianceScreen> {
               expiry: (d['expiryText'] ?? d['expiryDate'] ?? '').toString(),
               status: (d['status'] ?? 'Pending').toString(),
               actionLabel: d['actionLabel']?.toString(),
+              rejectionReason: (d['rejectionReason'] ?? '').toString(),
             )).toList();
         _loading = false;
       });
@@ -188,10 +191,14 @@ class _DriverComplianceScreenState extends State<DriverComplianceScreen> {
                     ? const Color(0xFFFBBF24).withValues(alpha: 0.15)
                     : const Color(0xFFFFFBEB);
               case 'Expired':
+              case 'Rejected':
                 statusText = theme.danger;
                 statusBg = isDark
                     ? const Color(0xFFF87171).withValues(alpha: 0.15)
                     : const Color(0xFFFEF2F2);
+              case 'Pending':
+                statusText = theme.primary;
+                statusBg = theme.primary.withValues(alpha: 0.14);
               default:
                 statusText = theme.textSecondary;
                 statusBg = theme.border;
@@ -254,6 +261,17 @@ class _DriverComplianceScreenState extends State<DriverComplianceScreen> {
                                 fontWeight: FontWeight.w500,
                               ),
                             ),
+                            if (doc.rejectionReason.isNotEmpty) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                'Reason: ${doc.rejectionReason}',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: theme.danger,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
                           ],
                         ),
                       ),
@@ -297,14 +315,52 @@ class _DriverComplianceScreenState extends State<DriverComplianceScreen> {
                           elevation: 0,
                         ),
                         onPressed: () async {
-                          await Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => UploadDocumentsScreen(
-                                onGoToEarnings: widget.onGoToEarnings,
+                          final fileCtrl = TextEditingController(text: '${doc.category.toLowerCase().replaceAll(' ', '_')}_updated.pdf');
+                          final expCtrl = TextEditingController(text: '2027-12-31');
+                          final confirmed = await showDialog<bool>(
+                            context: context,
+                            builder: (ctx) => AlertDialog(
+                              title: Text('Resubmit ${doc.type}'),
+                              content: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  TextField(controller: fileCtrl, decoration: const InputDecoration(labelText: 'Document File Name')),
+                                  TextField(controller: expCtrl, decoration: const InputDecoration(labelText: 'New Expiry Date (YYYY-MM-DD)')),
+                                ],
                               ),
+                              actions: [
+                                TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
+                                TextButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Resubmit')),
+                              ],
                             ),
                           );
+                          if (confirmed == true) {
+                            if (!mounted) return;
+                            final messenger = ScaffoldMessenger.of(context);
+                            final navigator = Navigator.of(context);
+                            try {
+                              await PortalApi.post('/driver/compliance/${doc.id}/resubmit', {
+                                'fileName': fileCtrl.text.trim(),
+                                'mimeType': 'application/pdf',
+                                'expiryDate': expCtrl.text.trim(),
+                              });
+                              messenger.showSnackBar(
+                                const SnackBar(content: Text('Document resubmitted for verification')),
+                              );
+                            } catch (_) {
+                              await navigator.push(
+                                MaterialPageRoute(
+                                  builder: (_) => UploadDocumentsScreen(
+                                    onGoToEarnings: widget.onGoToEarnings,
+                                  ),
+                                ),
+                              );
+                            }
+                          }
+                          WidgetsBinding.instance.addPostFrameCallback((_) {
+                            fileCtrl.dispose();
+                            expCtrl.dispose();
+                          });
                           _loadCompliance();
                         },
                         child: Text(
