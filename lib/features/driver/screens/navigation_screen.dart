@@ -1,4 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
+import '../../../core/services/location_tracking_service.dart';
 import '../../../core/services/portal_api.dart';
 import '../../../core/theme/theme_controller.dart';
 
@@ -12,17 +17,82 @@ class NavigationScreen extends StatefulWidget {
 }
 
 class _NavigationScreenState extends State<NavigationScreen> {
-  double _zoom = 1.0;
+  final Completer<GoogleMapController> _mapController = Completer<GoogleMapController>();
+  StreamSubscription<Position>? _gpsSub;
   String _eta = '-';
   String _distance = '-';
   String _status = 'Waiting';
   String _origin = 'Origin';
   String _destination = 'Destination';
+  String _currentCity = 'Acquiring GPS...';
+  double? _pickupLat;
+  double? _pickupLng;
+  double? _dropoffLat;
+  double? _dropoffLng;
+  double? _currentLat;
+  double? _currentLng;
+  List<LatLng> _routePoints = const [];
+  final List<LatLng> _trailPoints = [];
+  bool _isTrackingLive = false;
 
   @override
   void initState() {
     super.initState();
     _loadNavigation();
+    _initLiveGps();
+  }
+
+  @override
+  void dispose() {
+    _gpsSub?.cancel();
+    LocationTrackingService.stopTracking();
+    super.dispose();
+  }
+
+  Future<void> _initLiveGps() async {
+    final lid = widget.loadId;
+    final ok = await LocationTrackingService.startTracking(
+      loadId: lid,
+      minSyncIntervalSeconds: 6,
+      onPosition: (pos) {
+        if (!mounted) return;
+        final pt = LatLng(pos.latitude, pos.longitude);
+        setState(() {
+          _isTrackingLive = true;
+          _currentLat = pos.latitude;
+          _currentLng = pos.longitude;
+          _trailPoints.add(pt);
+          if (_trailPoints.length > 200) {
+            _trailPoints.removeAt(0);
+          }
+          if (_dropoffLat != null && _dropoffLng != null && _dropoffLat != 0) {
+            final miles = LocationTrackingService.distanceMiles(
+              pos.latitude,
+              pos.longitude,
+              _dropoffLat!,
+              _dropoffLng!,
+            );
+            final minsTotal = ((miles / 56.0) * 60).round();
+            final hrs = minsTotal ~/ 60;
+            final mins = minsTotal % 60;
+            _distance = '${miles.round()} mi';
+            _eta = hrs > 0 ? '${hrs}h ${mins}m' : '${mins < 1 ? 1 : mins}m';
+          }
+        });
+      },
+      onBackendSynced: (res) {
+        if (!mounted) return;
+        final nav = res['navigation'] is Map ? res['navigation'] as Map : const {};
+        setState(() {
+          if (nav['currentCity'] != null) _currentCity = nav['currentCity'].toString();
+          if (nav['etaText'] != null) _eta = nav['etaText'].toString();
+          if (nav['distanceRemainingMiles'] != null) {
+            _distance = '${nav['distanceRemainingMiles']} mi';
+          }
+        });
+      },
+    );
+    if (mounted) setState(() => _isTrackingLive = ok);
   }
 
   Future<void> _loadNavigation() async {
@@ -34,6 +104,37 @@ class _NavigationScreenState extends State<NavigationScreen> {
       final nav = res['navigation'] is Map ? res['navigation'] as Map : res;
       final pickup = res['pickup'] is Map ? res['pickup'] as Map : const {};
       final dropoff = res['dropoff'] is Map ? res['dropoff'] as Map : const {};
+      final pLat = (pickup['lat'] as num?)?.toDouble();
+      final pLng = (pickup['lng'] as num?)?.toDouble();
+      final dLat = (dropoff['lat'] as num?)?.toDouble();
+      final dLng = (dropoff['lng'] as num?)?.toDouble();
+      final cLat = (nav['currentLat'] as num?)?.toDouble();
+      final cLng = (nav['currentLng'] as num?)?.toDouble();
+      var decodedRoute = LocationTrackingService.decodePolyline(nav['routePolyline']?.toString());
+      final trailRaw = (nav['trail'] as List?) ?? const [];
+      final loadedTrail = trailRaw
+          .whereType<Map>()
+          .map((t) => LatLng(
+                ((t['lat'] as num?) ?? 0).toDouble(),
+                ((t['lng'] as num?) ?? 0).toDouble(),
+              ))
+          .where((pt) => pt.latitude != 0 || pt.longitude != 0)
+          .toList();
+
+      if (decodedRoute.length < 2 && pLat != null && pLng != null && dLat != null && dLng != null) {
+        final originPt = (cLat != null && cLng != null && cLat != 0)
+            ? LatLng(cLat, cLng)
+            : LatLng(pLat, pLng);
+        final computed = await LocationTrackingService.fetchGoogleRoute(
+          origin: originPt,
+          destination: LatLng(dLat, dLng),
+        );
+        if (computed != null && computed.points.isNotEmpty) {
+          decodedRoute = computed.points;
+        }
+      }
+
+      if (!mounted) return;
       setState(() {
         _eta = (nav['etaText'] ?? nav['estimatedTime'] ?? res['eta'] ?? '-').toString();
         _distance = (nav['distanceFormatted'] ??
@@ -47,8 +148,76 @@ class _NavigationScreenState extends State<NavigationScreen> {
         _destination =
             (dropoff['city'] ?? nav['destination'] ?? res['destination'] ?? 'Destination')
                 .toString();
+        _currentCity = (nav['currentCity'] ?? _origin).toString();
+        _pickupLat = pLat;
+        _pickupLng = pLng;
+        _dropoffLat = dLat;
+        _dropoffLng = dLng;
+        _currentLat ??= cLat;
+        _currentLng ??= cLng;
+        _routePoints = decodedRoute;
+        if (_trailPoints.isEmpty && loadedTrail.isNotEmpty) {
+          _trailPoints.addAll(loadedTrail);
+        }
       });
+      await _fitMapBounds();
     } catch (_) {}
+  }
+
+  Future<void> _fitMapBounds() async {
+    if (!_mapController.isCompleted) return;
+    final ctrl = await _mapController.future;
+    final pts = <LatLng>[];
+    if (_pickupLat != null && _pickupLng != null && _pickupLat != 0) {
+      pts.add(LatLng(_pickupLat!, _pickupLng!));
+    }
+    if (_dropoffLat != null && _dropoffLng != null && _dropoffLat != 0) {
+      pts.add(LatLng(_dropoffLat!, _dropoffLng!));
+    }
+    if (_currentLat != null && _currentLng != null && _currentLat != 0) {
+      pts.add(LatLng(_currentLat!, _currentLng!));
+    }
+    if (pts.length >= 2) {
+      var minLat = pts.first.latitude;
+      var maxLat = pts.first.latitude;
+      var minLng = pts.first.longitude;
+      var maxLng = pts.first.longitude;
+      for (final p in pts) {
+        if (p.latitude < minLat) minLat = p.latitude;
+        if (p.latitude > maxLat) maxLat = p.latitude;
+        if (p.longitude < minLng) minLng = p.longitude;
+        if (p.longitude > maxLng) maxLng = p.longitude;
+      }
+      await ctrl.animateCamera(
+        CameraUpdate.newLatLngBounds(
+          LatLngBounds(
+            southwest: LatLng(minLat, minLng),
+            northeast: LatLng(maxLat, maxLng),
+          ),
+          72,
+        ),
+      );
+    } else if (pts.isNotEmpty) {
+      await ctrl.animateCamera(CameraUpdate.newLatLngZoom(pts.last, 12));
+    }
+  }
+
+  Future<void> _zoomMap(bool zoomIn) async {
+    if (!_mapController.isCompleted) return;
+    final ctrl = await _mapController.future;
+    await ctrl.animateCamera(zoomIn ? CameraUpdate.zoomIn() : CameraUpdate.zoomOut());
+  }
+
+  Future<void> _recenterOnDriver() async {
+    if (!_mapController.isCompleted) return;
+    final ctrl = await _mapController.future;
+    if (_currentLat != null && _currentLng != null && _currentLat != 0) {
+      await ctrl.animateCamera(
+        CameraUpdate.newLatLngZoom(LatLng(_currentLat!, _currentLng!), 13.5),
+      );
+    } else {
+      await _fitMapBounds();
+    }
   }
 
   Future<void> _triggerEmergency() async {
@@ -57,6 +226,8 @@ class _NavigationScreenState extends State<NavigationScreen> {
       try {
         await PortalApi.post('/driver/loads/$lid/emergency', {
           'message': 'Emergency assistance requested by driver',
+          if (_currentLat != null) 'lat': _currentLat,
+          if (_currentLng != null) 'lng': _currentLng,
         });
       } catch (_) {}
     }
@@ -75,10 +246,31 @@ class _NavigationScreenState extends State<NavigationScreen> {
           final nav = res['navigation'] is Map ? res['navigation'] as Map : const {};
           final nextEta = nav['etaText'] ?? res['eta'];
           final nextDist = nav['distanceFormatted'];
+          final nextPoly = nav['routePolyline']?.toString();
+          var decoded = LocationTrackingService.decodePolyline(nextPoly);
+          if (decoded.length < 2 &&
+              (_currentLat ?? _pickupLat) != null &&
+              _dropoffLat != null &&
+              _dropoffLng != null) {
+            final originPt = LatLng(
+              (_currentLat ?? _pickupLat)!,
+              (_currentLng ?? _pickupLng)!,
+            );
+            final computed = await LocationTrackingService.fetchGoogleRoute(
+              origin: originPt,
+              destination: LatLng(_dropoffLat!, _dropoffLng!),
+            );
+            if (computed != null) {
+              decoded = computed.points;
+            }
+          }
+          if (!mounted) return;
           setState(() {
             if (nextEta != null) _eta = nextEta.toString();
             if (nextDist != null) _distance = nextDist.toString();
+            if (decoded.isNotEmpty) _routePoints = decoded;
           });
+          await _fitMapBounds();
         }
       } catch (_) {}
     }
@@ -97,146 +289,155 @@ class _NavigationScreenState extends State<NavigationScreen> {
       backgroundColor: isDark ? const Color(0xFF020617) : const Color(0xFFF8FAFC),
       body: LayoutBuilder(
         builder: (context, constraints) {
-          // Map Viewport
+          // Map Viewport (Real Google Map + Live Driver GPS)
+          final isTestEnv = WidgetsBinding.instance.runtimeType.toString().contains('Test');
+          final mapMarkers = <Marker>{};
+          if (_pickupLat != null && _pickupLng != null && _pickupLat != 0) {
+            mapMarkers.add(
+              Marker(
+                markerId: const MarkerId('pickup'),
+                position: LatLng(_pickupLat!, _pickupLng!),
+                icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueGreen),
+                infoWindow: InfoWindow(title: 'Pickup: $_origin'),
+              ),
+            );
+          }
+          if (_dropoffLat != null && _dropoffLng != null && _dropoffLat != 0) {
+            mapMarkers.add(
+              Marker(
+                markerId: const MarkerId('dropoff'),
+                position: LatLng(_dropoffLat!, _dropoffLng!),
+                icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueRed),
+                infoWindow: InfoWindow(title: 'Dropoff: $_destination'),
+              ),
+            );
+          }
+          if (_currentLat != null && _currentLng != null && _currentLat != 0) {
+            mapMarkers.add(
+              Marker(
+                markerId: const MarkerId('driver_gps'),
+                position: LatLng(_currentLat!, _currentLng!),
+                icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueAzure),
+                infoWindow: InfoWindow(
+                  title: 'You (${_isTrackingLive ? 'Live GPS' : 'Last GPS'})',
+                  snippet: _currentCity,
+                ),
+              ),
+            );
+          }
+
+          final mapPolylines = <Polyline>{};
+          if (_routePoints.length >= 2) {
+            mapPolylines.add(
+              Polyline(
+                polylineId: const PolylineId('google_route'),
+                points: _routePoints,
+                color: const Color(0xFF2563EB),
+                width: 5,
+              ),
+            );
+          } else if (_pickupLat != null &&
+              _pickupLng != null &&
+              _dropoffLat != null &&
+              _dropoffLng != null &&
+              _pickupLat != 0 &&
+              _dropoffLat != 0) {
+            mapPolylines.add(
+              Polyline(
+                polylineId: const PolylineId('direct_route'),
+                points: [
+                  LatLng(_pickupLat!, _pickupLng!),
+                  LatLng(_dropoffLat!, _dropoffLng!),
+                ],
+                color: const Color(0xFF3B82F6),
+                width: 4,
+              ),
+            );
+          }
+          if (_trailPoints.length >= 2) {
+            mapPolylines.add(
+              Polyline(
+                polylineId: const PolylineId('gps_trail'),
+                points: _trailPoints,
+                color: const Color(0xFFF59E0B),
+                width: 4,
+              ),
+            );
+          }
+
+          final initialTarget = (_currentLat != null && _currentLng != null && _currentLat != 0)
+              ? LatLng(_currentLat!, _currentLng!)
+              : (_pickupLat != null && _pickupLng != null && _pickupLat != 0)
+              ? LatLng(_pickupLat!, _pickupLng!)
+              : const LatLng(39.8283, -98.5795);
+
           final mapViewport = Stack(
               children: [
-                // Grid + Route + Markers
-                Transform.scale(
-                  scale: _zoom,
-                  child: Stack(
-                    children: [
-                      Positioned.fill(
-                        child: CustomPaint(
-                          painter: _NavigationMapPainter(
-                            gridColor: isDark
-                                ? const Color(0xFF1E293B)
-                                : const Color(0xFFE2E8F0),
+                Positioned.fill(
+                  child: isTestEnv
+                      ? Container(
+                          color: isDark ? const Color(0xFF0F172A) : const Color(0xFFE2E8F0),
+                          alignment: Alignment.center,
+                          child: Text('Google Map: $_origin -> $_destination'),
+                        )
+                      : GoogleMap(
+                          initialCameraPosition: CameraPosition(
+                            target: initialTarget,
+                            zoom: 6.5,
+                          ),
+                          markers: mapMarkers,
+                          polylines: mapPolylines,
+                          myLocationEnabled: _isTrackingLive,
+                          myLocationButtonEnabled: false,
+                          zoomControlsEnabled: false,
+                          compassEnabled: true,
+                          onMapCreated: (ctrl) {
+                            if (!_mapController.isCompleted) {
+                              _mapController.complete(ctrl);
+                            }
+                            Future<void>.delayed(const Duration(milliseconds: 250), _fitMapBounds);
+                          },
+                        ),
+                ),
+
+                Positioned(
+                  left: 20,
+                  bottom: 24,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF2563EB),
+                      borderRadius: BorderRadius.circular(20),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.15),
+                          blurRadius: 6,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.my_location, size: 14, color: Colors.white),
+                        const SizedBox(width: 6),
+                        const Text(
+                          'You are here',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.white,
                           ),
                         ),
-                      ),
-                      // Pickup Marker (Dallas, TX)
-                      Positioned(
-                        top: 170,
-                        left: 60,
-                        child: Column(
-                          children: [
-                            Container(
-                              width: 20,
-                              height: 20,
-                              decoration: BoxDecoration(
-                                color: const Color(0xFF10B981),
-                                shape: BoxShape.circle,
-                                border: Border.all(
-                                  color: const Color(0xFFDCFCE7),
-                                  width: 3,
-                                ),
-                              ),
-                            ),
-                            Container(
-                              width: 2,
-                              height: 8,
-                              color: const Color(0xFF10B981),
-                            ),
-                            const SizedBox(height: 5),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 6,
-                              ),
-                              decoration: BoxDecoration(
-                                color: theme.card,
-                                borderRadius: BorderRadius.circular(10),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: Colors.black.withValues(alpha: 0.1),
-                                    blurRadius: 8,
-                                    offset: const Offset(0, 4),
-                                  ),
-                                ],
-                              ),
-                              child: Text(
-                                _origin,
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.bold,
-                                  color: theme.text,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      // User Location Marker
-                      Positioned(
-                        top: 290,
-                        left: 150,
-                        child: Column(
-                          children: [
-                            Stack(
-                              alignment: Alignment.center,
-                              children: [
-                                Container(
-                                  width: 80,
-                                  height: 80,
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFF3B82F6)
-                                        .withValues(alpha: 0.15),
-                                    shape: BoxShape.circle,
-                                  ),
-                                ),
-                                Container(
-                                  width: 24,
-                                  height: 24,
-                                  decoration: BoxDecoration(
-                                    color: Colors.white,
-                                    shape: BoxShape.circle,
-                                    boxShadow: [
-                                      BoxShadow(
-                                        color:
-                                            Colors.black.withValues(alpha: 0.2),
-                                        blurRadius: 4,
-                                        offset: const Offset(0, 2),
-                                      ),
-                                    ],
-                                  ),
-                                  alignment: Alignment.center,
-                                  child: Container(
-                                    width: 14,
-                                    height: 14,
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFF3B82F6),
-                                      shape: BoxShape.circle,
-                                      border: Border.all(
-                                        color: Colors.white,
-                                        width: 2,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 6,
-                              ),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFF3B82F6),
-                                borderRadius: BorderRadius.circular(20),
-                              ),
-                              child: const Text(
-                                'You are here',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.bold,
-                                  color: Colors.white,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
+                        if (_currentCity.isNotEmpty && _currentCity != 'Acquiring GPS...') ...[
+                          const SizedBox(width: 6),
+                          Text(
+                            '• $_currentCity',
+                            style: const TextStyle(fontSize: 11, color: Colors.white70),
+                          ),
+                        ],
+                      ],
+                    ),
                   ),
                 ),
 
@@ -263,7 +464,7 @@ class _NavigationScreenState extends State<NavigationScreen> {
                               icon: Icons.open_in_full,
                               bg: theme.card,
                               fg: theme.text,
-                              onTap: () => setState(() => _zoom = 1.0),
+                              onTap: _fitMapBounds,
                             ),
                           ],
                         ),
@@ -373,9 +574,7 @@ class _NavigationScreenState extends State<NavigationScreen> {
                         bg: theme.card,
                         fg: theme.text,
                         size: 48,
-                        onTap: () => setState(
-                          () => _zoom = (_zoom + 0.1).clamp(0.8, 1.5),
-                        ),
+                        onTap: () => _zoomMap(true),
                       ),
                       const SizedBox(height: 10),
                       _RoundControlBtn(
@@ -383,9 +582,7 @@ class _NavigationScreenState extends State<NavigationScreen> {
                         bg: theme.card,
                         fg: theme.text,
                         size: 48,
-                        onTap: () => setState(
-                          () => _zoom = (_zoom - 0.1).clamp(0.8, 1.5),
-                        ),
+                        onTap: () => _zoomMap(false),
                       ),
                       const SizedBox(height: 20),
                       _RoundControlBtn(
@@ -393,7 +590,7 @@ class _NavigationScreenState extends State<NavigationScreen> {
                         bg: theme.card,
                         fg: theme.text,
                         size: 48,
-                        onTap: () => setState(() => _zoom = 1.0),
+                        onTap: _recenterOnDriver,
                       ),
                     ],
                   ),
@@ -732,49 +929,4 @@ class _RoundControlBtn extends StatelessWidget {
       ),
     );
   }
-}
-
-class _NavigationMapPainter extends CustomPainter {
-  const _NavigationMapPainter({required this.gridColor});
-
-  final Color gridColor;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final gridPaint = Paint()
-      ..color = gridColor.withValues(alpha: 0.5)
-      ..strokeWidth = 1;
-
-    for (double y = 0; y < size.height; y += 50) {
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
-    }
-    for (double x = 0; x < size.width; x += 50) {
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height), gridPaint);
-    }
-
-    // Dashed route line between pickup pin and user location
-    final routePaint = Paint()
-      ..color = const Color(0xFF3B82F6)
-      ..strokeWidth = 2.5
-      ..style = PaintingStyle.stroke;
-
-    const start = Offset(94, 185);
-    const end = Offset(190, 330);
-    final path = Path()
-      ..moveTo(start.dx, start.dy)
-      ..quadraticBezierTo(165, 230, end.dx, end.dy);
-
-    for (final metric in path.computeMetrics()) {
-      double distance = 0;
-      while (distance < metric.length) {
-        final next = (distance + 7).clamp(0.0, metric.length);
-        canvas.drawPath(metric.extractPath(distance, next), routePaint);
-        distance += 12;
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _NavigationMapPainter oldDelegate) =>
-      oldDelegate.gridColor != gridColor;
 }

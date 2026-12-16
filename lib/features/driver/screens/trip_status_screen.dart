@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/services/location_tracking_service.dart';
 import '../../../core/services/portal_api.dart';
 import '../../../core/theme/theme_controller.dart';
 import '../driver_navigator.dart';
@@ -19,6 +20,8 @@ class _TripStatusScreenState extends State<TripStatusScreen> {
   String _podFileName = '';
   String _podFileSize = '';
   String _currentStatusLabel = 'Assigned';
+  String _confirmationStatus = 'Not Started';
+  bool _isFinalApproved = false;
   bool _submitting = false;
 
   List<({String key, String label, bool completed})> _steps = const [
@@ -44,7 +47,10 @@ class _TripStatusScreenState extends State<TripStatusScreen> {
       final pod = res['podDocument'];
       final note = (res['deliveryNote'] ?? '').toString();
       final statusRaw = (res['currentStatus'] ?? res['status'] ?? '').toString();
+      final confStatus = (res['confirmationStatus'] ?? 'Not Started').toString();
       setState(() {
+        _confirmationStatus = confStatus;
+        _isFinalApproved = res['isFinalApproved'] == true || confStatus == 'Approved';
         if (stepsRaw.isNotEmpty) {
           _steps = stepsRaw.whereType<Map>().map((s) => (
                 key: (s['key'] ?? '').toString(),
@@ -74,6 +80,17 @@ class _TripStatusScreenState extends State<TripStatusScreen> {
   Future<void> _uploadPod() async {
     final lid = widget.loadId;
     if (lid == null || lid.isEmpty) return;
+    if (!_isFinalApproved) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Admin Final Approval is required before uploading POD (current: $_confirmationStatus)',
+          ),
+          backgroundColor: const Color(0xFFD97706),
+        ),
+      );
+      return;
+    }
     final nameController = TextEditingController(text: 'pod_receipt.png');
     final confirmed = await showDialog<bool>(
       context: context,
@@ -129,6 +146,17 @@ class _TripStatusScreenState extends State<TripStatusScreen> {
   Future<void> _updateStep(String stepKey) async {
     final lid = widget.loadId;
     if (lid == null || lid.isEmpty || _submitting) return;
+    if (!_isFinalApproved) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Admin Final Approval is required before starting trip (current: $_confirmationStatus)',
+          ),
+          backgroundColor: const Color(0xFFD97706),
+        ),
+      );
+      return;
+    }
     if (stepKey == 'delivered') {
       if (_noteController.text.trim().isEmpty || !_isUploaded) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -165,6 +193,9 @@ class _TripStatusScreenState extends State<TripStatusScreen> {
         }
         if (cur.isNotEmpty) _currentStatusLabel = cur;
       });
+      if (stepKey == 'at_pickup' || stepKey == 'loaded_departed') {
+        LocationTrackingService.startTracking(loadId: lid);
+      }
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -185,12 +216,24 @@ class _TripStatusScreenState extends State<TripStatusScreen> {
   Future<void> _submitUpdate() async {
     final lid = widget.loadId;
     if (lid == null || lid.isEmpty || _submitting) return;
+    if (!_isFinalApproved) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Admin Final Approval is required before delivery completion (current: $_confirmationStatus)',
+          ),
+          backgroundColor: const Color(0xFFD97706),
+        ),
+      );
+      return;
+    }
     setState(() => _submitting = true);
     try {
       await PortalApi.patch('/driver/loads/$lid/status', {
         'stepKey': 'delivered',
         'deliveryNote': _noteController.text.trim(),
       });
+      await LocationTrackingService.stopTracking();
       if (!mounted) return;
       _showSuccessModal();
     } catch (e) {

@@ -13,6 +13,8 @@ class DriverLoadItem {
     required this.destination,
     required this.ratePerMile,
     required this.time,
+    this.confirmationStatus = 'Not Started',
+    this.canAcceptLoad = false,
   });
 
   final String id;
@@ -22,6 +24,8 @@ class DriverLoadItem {
   final String destination;
   final String ratePerMile;
   final String time;
+  final String confirmationStatus;
+  final bool canAcceptLoad;
 }
 
 class MyLoadsScreen extends StatefulWidget {
@@ -68,15 +72,22 @@ class _MyLoadsScreenState extends State<MyLoadsScreen> {
       final list = (res['loads'] as List?) ?? const [];
       setState(() {
         _offers = offersList;
-        _loadData = list.whereType<Map>().map((l) => DriverLoadItem(
-              id: (l['loadId'] ?? l['id'] ?? '').toString(),
-              status: (l['status'] ?? 'Assigned').toString(),
-              amount: (l['amount'] ?? l['totalRate'] ?? r'$0').toString(),
-              origin: (l['origin'] ?? '-').toString(),
-              destination: (l['destination'] ?? '-').toString(),
-              ratePerMile: (l['ratePerMile'] ?? r'$0/mi').toString(),
-              time: (l['estimatedTime'] ?? l['time'] ?? '-').toString(),
-            )).toList();
+        _loadData = list.whereType<Map>().map((l) {
+              final confStatus = (l['confirmationStatus'] ?? 'Not Started').toString();
+              return DriverLoadItem(
+                id: (l['loadId'] ?? l['id'] ?? '').toString(),
+                status: (l['status'] ?? 'Assigned').toString(),
+                amount: (l['amount'] ?? l['totalRate'] ?? r'$0').toString(),
+                origin: (l['origin'] ?? '-').toString(),
+                destination: (l['destination'] ?? '-').toString(),
+                ratePerMile: (l['ratePerMile'] ?? r'$0/mi').toString(),
+                time: (l['estimatedTime'] ?? l['time'] ?? '-').toString(),
+                confirmationStatus: confStatus,
+                canAcceptLoad:
+                    l['canAcceptLoad'] == true ||
+                    confStatus == 'Pending Driver Acceptance',
+              );
+            }).toList();
         _loading = false;
       });
     } catch (_) {
@@ -508,6 +519,98 @@ class _MyLoadsScreenState extends State<MyLoadsScreen> {
                             ),
                           ],
                         ),
+                        if (item.confirmationStatus != 'Not Started' || item.canAcceptLoad) ...[
+                          const SizedBox(height: 12),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                            decoration: BoxDecoration(
+                              color: item.confirmationStatus == 'Approved'
+                                  ? const Color(0xFFDCFCE7)
+                                  : const Color(0xFFFEF3C7),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              item.confirmationStatus == 'Approved'
+                                  ? 'Final Approved • Ready for Trip'
+                                  : item.canAcceptLoad
+                                  ? 'Pending Your Acceptance'
+                                  : item.confirmationStatus,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: item.confirmationStatus == 'Approved'
+                                    ? const Color(0xFF166534)
+                                    : const Color(0xFF92400E),
+                              ),
+                            ),
+                          ),
+                        ],
+                        if (item.canAcceptLoad) ...[
+                          const SizedBox(height: 12),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: ElevatedButton(
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: const Color(0xFF16A34A),
+                                    foregroundColor: Colors.white,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    elevation: 0,
+                                  ),
+                                  onPressed: () async {
+                                    try {
+                                      final res = await PortalApi.post('/driver/loads/${item.id}/accept', {});
+                                      if (!context.mounted) return;
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(
+                                          content: Text((res['message'] ?? 'Load accepted').toString()),
+                                          backgroundColor: const Color(0xFF16A34A),
+                                        ),
+                                      );
+                                      _fetchLoads();
+                                    } catch (e) {
+                                      if (!context.mounted) return;
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(content: Text(e.toString())),
+                                      );
+                                    }
+                                  },
+                                  child: const Text('Accept Load', style: TextStyle(fontWeight: FontWeight.bold)),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              OutlinedButton(
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: const Color(0xFFDC2626),
+                                  side: const BorderSide(color: Color(0xFFDC2626)),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                ),
+                                onPressed: () async {
+                                  try {
+                                    final res = await PortalApi.post('/driver/loads/${item.id}/reject-assignment', {
+                                      'reason': 'Driver declined load assignment',
+                                    });
+                                    if (!context.mounted) return;
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(content: Text((res['message'] ?? 'Declined').toString())),
+                                    );
+                                    _fetchLoads();
+                                  } catch (e) {
+                                    if (!context.mounted) return;
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(content: Text(e.toString())),
+                                    );
+                                  }
+                                },
+                                child: const Text('Decline'),
+                              ),
+                            ],
+                          ),
+                        ],
                       ],
                     ),
                   ),

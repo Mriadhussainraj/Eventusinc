@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import '../../../core/services/portal_api.dart';
 import '../../../core/theme/theme_controller.dart';
 import '../../../core/widgets/global_header.dart';
+import '../../../core/widgets/live_route_map.dart';
 import '../models/owner_mock_data.dart';
 import 'owner_messages_screen.dart';
 
@@ -27,12 +30,20 @@ class OwnerDriverDetailsScreen extends StatefulWidget {
 class _OwnerDriverDetailsScreenState extends State<OwnerDriverDetailsScreen> {
   late OwnerDriverModel _driver;
   String? _conversationId;
+  Timer? _gpsTimer;
 
   @override
   void initState() {
     super.initState();
     _driver = widget.driver;
     _refreshDriver();
+    _gpsTimer = Timer.periodic(const Duration(seconds: 8), (_) => _refreshDriver());
+  }
+
+  @override
+  void dispose() {
+    _gpsTimer?.cancel();
+    super.dispose();
   }
 
   Future<void> _refreshDriver() async {
@@ -317,6 +328,44 @@ class _OwnerDriverDetailsScreenState extends State<OwnerDriverDetailsScreen> {
                       ),
                     ],
                   ),
+
+                  // Live GPS Location Map
+                  if ((driver.currentLat != null && driver.currentLng != null && driver.currentLat != 0) ||
+                      (driver.currentLoad?.pickupLat != null && driver.currentLoad?.dropoffLat != null))
+                    _DriverInfoSection(
+                      title: 'Live Driver GPS Location',
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Flexible(
+                              child: Text(
+                                driver.currentCity ?? driver.currentLoad?.currentCity ?? driver.location,
+                                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: theme.text),
+                              ),
+                            ),
+                            if ((driver.locationSpeed ?? 0) > 0)
+                              Text(
+                                '${driver.locationSpeed!.round()} mph',
+                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: theme.primary),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        LiveRouteMap(
+                          pickupLat: driver.currentLoad?.pickupLat,
+                          pickupLng: driver.currentLoad?.pickupLng,
+                          dropoffLat: driver.currentLoad?.dropoffLat,
+                          dropoffLng: driver.currentLoad?.dropoffLng,
+                          driverLat: driver.currentLat ?? driver.currentLoad?.currentLat,
+                          driverLng: driver.currentLng ?? driver.currentLoad?.currentLng,
+                          driverTitle: driver.name,
+                          driverSubtitle: driver.currentCity ?? 'Live GPS',
+                          encodedPolyline: driver.currentLoad?.routePolyline,
+                          height: 205,
+                        ),
+                      ],
+                    ),
 
                   // Current Load
                   if (driver.status == 'On Route' && driver.currentLoad != null)

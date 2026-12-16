@@ -26,6 +26,16 @@
 	<true/>
 	<key>UILaunchStoryboardName</key>
 	<string>LaunchScreen</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Eventus Dispatch uses your location to track active deliveries and navigate routes accurately.</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>Eventus Dispatch needs background location access to send live GPS updates to your dispatcher while on an active trip.</string>
+	<key>NSLocationAlwaysUsageDescription</key>
+	<string>Eventus Dispatch uses background location to provide real-time route tracking during deliveries.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>location</string>
+	</array>
 	<key>UIMainStoryboardFile</key>
 	<string>Main</string>
 	<key>UISupportedInterfaceOrientations</key>

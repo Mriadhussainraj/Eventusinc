@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import '../../../core/services/auth_api.dart';
 import '../../../core/services/portal_api.dart';
 import '../../../core/theme/theme_controller.dart';
 import '../../../core/widgets/empty_state_box.dart';
 import '../../../core/widgets/global_header.dart';
+import '../../../core/widgets/live_route_map.dart';
 
 class OwnerLoadDetailsScreen extends StatefulWidget {
   const OwnerLoadDetailsScreen({
@@ -24,23 +27,36 @@ class OwnerLoadDetailsScreen extends StatefulWidget {
 class _OwnerLoadDetailsScreenState extends State<OwnerLoadDetailsScreen> {
   bool _loading = true;
   bool _assigning = false;
+  bool _confirming = false;
   String? _errorMessage;
   Map<String, dynamic>? _load;
   List<Map<String, dynamic>> _availableDrivers = [];
+  Timer? _pollTimer;
 
   @override
   void initState() {
     super.initState();
     _loadDetails();
+    _pollTimer = Timer.periodic(const Duration(seconds: 8), (_) {
+      _loadDetails(silent: true);
+    });
   }
 
-  Future<void> _loadDetails() async {
+  @override
+  void dispose() {
+    _pollTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _loadDetails({bool silent = false}) async {
     final id = widget.loadId.trim();
     if (id.isEmpty) {
-      setState(() {
-        _loading = false;
-        _errorMessage = 'No load selected.';
-      });
+      if (!silent) {
+        setState(() {
+          _loading = false;
+          _errorMessage = 'No load selected.';
+        });
+      }
       return;
     }
     try {
@@ -58,12 +74,65 @@ class _OwnerLoadDetailsScreenState extends State<OwnerLoadDetailsScreen> {
         _errorMessage = _load == null ? 'Load not found.' : null;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || silent) return;
       setState(() {
         _loading = false;
         _errorMessage =
             e is ApiException ? e.message : 'Unable to load details.';
       });
+    }
+  }
+
+  Future<void> _confirmOwnerApproval() async {
+    final id = widget.loadId.trim();
+    if (id.isEmpty || _confirming) return;
+    setState(() => _confirming = true);
+    try {
+      final res = await PortalApi.post('/owner/loads/$id/confirm', {});
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text((res['message'] ?? 'Confirmation sent to Admin').toString()),
+          backgroundColor: const Color(0xFF16A34A),
+        ),
+      );
+      await _loadDetails(silent: true);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(e is ApiException ? e.message : 'Failed to confirm load'),
+          backgroundColor: const Color(0xFFDC2626),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _confirming = false);
+    }
+  }
+
+  Future<void> _rejectOwnerApproval() async {
+    final id = widget.loadId.trim();
+    if (id.isEmpty || _confirming) return;
+    setState(() => _confirming = true);
+    try {
+      final res = await PortalApi.post('/owner/loads/$id/reject-confirmation', {
+        'reason': 'Rejected by Owner-Operator',
+      });
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text((res['message'] ?? 'Load confirmation rejected').toString())),
+      );
+      await _loadDetails(silent: true);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(e is ApiException ? e.message : 'Failed to reject confirmation'),
+          backgroundColor: const Color(0xFFDC2626),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _confirming = false);
     }
   }
 
@@ -706,6 +775,127 @@ class _OwnerLoadDetailsScreenState extends State<OwnerLoadDetailsScreen> {
                                   ),
                                 ),
 
+                              Builder(
+                                builder: (_) {
+                                  final confStatus = (_load!['confirmationStatus'] ?? 'Not Started').toString();
+                                  final needsConfirm =
+                                      _load!['needsOwnerConfirmation'] == true ||
+                                      confStatus == 'Pending Owner Confirmation';
+                                  final pMap = _load!['pickup'] is Map ? Map<String, dynamic>.from(_load!['pickup'] as Map) : const <String, dynamic>{};
+                                  final dMap = _load!['dropoff'] is Map ? Map<String, dynamic>.from(_load!['dropoff'] as Map) : const <String, dynamic>{};
+                                  final navMap = _load!['navigation'] is Map ? Map<String, dynamic>.from(_load!['navigation'] as Map) : const <String, dynamic>{};
+                                  final drvObj = _load!['assignedDriver'] is Map ? Map<String, dynamic>.from(_load!['assignedDriver'] as Map) : const <String, dynamic>{};
+                                  final drvLoc = drvObj['currentLocation'] is Map ? Map<String, dynamic>.from(drvObj['currentLocation'] as Map) : const <String, dynamic>{};
+                                  final pLat = (pMap['lat'] as num?)?.toDouble();
+                                  final pLng = (pMap['lng'] as num?)?.toDouble();
+                                  final dLat = (dMap['lat'] as num?)?.toDouble();
+                                  final dLng = (dMap['lng'] as num?)?.toDouble();
+                                  final liveLat = (drvLoc['lat'] as num?)?.toDouble() ?? (navMap['currentLat'] as num?)?.toDouble();
+                                  final liveLng = (drvLoc['lng'] as num?)?.toDouble() ?? (navMap['currentLng'] as num?)?.toDouble();
+                                  final liveCity = (drvLoc['city'] ?? navMap['currentCity'] ?? '').toString();
+
+                                  return Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      if (confStatus != 'Not Started' || _load!['assignedDriver'] != null)
+                                        Container(
+                                          width: double.infinity,
+                                          margin: const EdgeInsets.only(bottom: 14),
+                                          padding: const EdgeInsets.all(14),
+                                          decoration: BoxDecoration(
+                                            color: confStatus == 'Approved'
+                                                ? const Color(0xFFDCFCE7)
+                                                : const Color(0xFFFEF3C7),
+                                            borderRadius: BorderRadius.circular(14),
+                                          ),
+                                          child: Column(
+                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                'Confirmation: $confStatus',
+                                                style: TextStyle(
+                                                  fontSize: 13,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: confStatus == 'Approved'
+                                                      ? const Color(0xFF166534)
+                                                      : const Color(0xFF92400E),
+                                                ),
+                                              ),
+                                              if (needsConfirm) ...[
+                                                const SizedBox(height: 6),
+                                                const Text(
+                                                  'Driver accepted this load. Approve to request Admin Final Confirmation.',
+                                                  style: TextStyle(fontSize: 12, color: Color(0xFF78350F)),
+                                                ),
+                                                const SizedBox(height: 10),
+                                                Row(
+                                                  children: [
+                                                    Expanded(
+                                                      child: ElevatedButton(
+                                                        style: ElevatedButton.styleFrom(
+                                                          backgroundColor: const Color(0xFF16A34A),
+                                                          foregroundColor: Colors.white,
+                                                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                                                          elevation: 0,
+                                                        ),
+                                                        onPressed: _confirming ? null : _confirmOwnerApproval,
+                                                        child: Text(_confirming ? 'Sending...' : 'Approve & Send to Admin'),
+                                                      ),
+                                                    ),
+                                                    const SizedBox(width: 8),
+                                                    OutlinedButton(
+                                                      style: OutlinedButton.styleFrom(
+                                                        foregroundColor: const Color(0xFFDC2626),
+                                                        side: const BorderSide(color: Color(0xFFDC2626)),
+                                                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                                                      ),
+                                                      onPressed: _confirming ? null : _rejectOwnerApproval,
+                                                      child: const Text('Reject'),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ],
+                                            ],
+                                          ),
+                                        ),
+                                      if ((pLat != null && pLng != null) || (liveLat != null && liveLng != null)) ...[
+                                        Padding(
+                                          padding: const EdgeInsets.only(bottom: 8),
+                                          child: Row(
+                                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                            children: [
+                                              Text(
+                                                'Live Route & Driver GPS',
+                                                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: theme.text),
+                                              ),
+                                              if (liveCity.isNotEmpty)
+                                                Text(
+                                                  liveCity,
+                                                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: theme.primary),
+                                                ),
+                                            ],
+                                          ),
+                                        ),
+                                        LiveRouteMap(
+                                          pickupLat: pLat,
+                                          pickupLng: pLng,
+                                          pickupTitle: (pMap['city'] ?? 'Pickup').toString(),
+                                          dropoffLat: dLat,
+                                          dropoffLng: dLng,
+                                          dropoffTitle: (dMap['city'] ?? 'Dropoff').toString(),
+                                          driverLat: liveLat,
+                                          driverLng: liveLng,
+                                          driverTitle: (drvObj['name'] ?? 'Driver').toString(),
+                                          driverSubtitle: liveCity.isNotEmpty ? liveCity : 'Live GPS',
+                                          encodedPolyline: navMap['routePolyline']?.toString(),
+                                          height: 210,
+                                        ),
+                                        const SizedBox(height: 14),
+                                      ],
+                                    ],
+                                  );
+                                },
+                              ),
                               if (canAssign) ...[
                                 const SizedBox(height: 8),
                                 SizedBox(

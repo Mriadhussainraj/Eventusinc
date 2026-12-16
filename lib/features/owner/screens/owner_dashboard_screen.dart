@@ -38,6 +38,8 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
         String eta,
         String driverName,
         String driverInitial,
+        String confirmationStatus,
+        bool needsOwnerConfirmation,
       })> _activeDeliveries = [];
   List<({String route, String rate, String price, String match})>
       _aiRecommended = [];
@@ -149,6 +151,7 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
 
         _activeDeliveries = rawDeliveries.whereType<Map>().map((d) {
           final m = Map<String, dynamic>.from(d);
+          final confStatus = (m['confirmationStatus'] ?? 'Not Started').toString();
           return (
             loadId: (m['loadId'] ?? '').toString(),
             status: (m['status'] ?? 'Assigned').toString(),
@@ -160,6 +163,10 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
             eta: (m['eta'] ?? '').toString(),
             driverName: (m['driverName'] ?? 'Driver').toString(),
             driverInitial: (m['driverInitial'] ?? 'D').toString(),
+            confirmationStatus: confStatus,
+            needsOwnerConfirmation:
+                m['needsOwnerConfirmation'] == true ||
+                confStatus == 'Pending Owner Confirmation',
           );
         }).toList();
 
@@ -874,6 +881,27 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
                         driverInitial: del.driverInitial,
                         avatarBg: const Color(0xFFCAA052),
                         driverName: del.driverName,
+                        confirmationStatus: del.confirmationStatus,
+                        needsOwnerConfirmation: del.needsOwnerConfirmation,
+                        onApproveConfirmation: () async {
+                          final messenger = ScaffoldMessenger.of(context);
+                          try {
+                            final res = await PortalApi.post('/owner/loads/${del.loadId}/confirm', {});
+                            if (!mounted) return;
+                            messenger.showSnackBar(
+                              SnackBar(
+                                content: Text((res['message'] ?? 'Confirmed').toString()),
+                                backgroundColor: const Color(0xFF16A34A),
+                              ),
+                            );
+                            _loadDashboard();
+                          } catch (e) {
+                            if (!mounted) return;
+                            messenger.showSnackBar(
+                              SnackBar(content: Text(e.toString())),
+                            );
+                          }
+                        },
                       ),
                     ),
 
@@ -1398,6 +1426,9 @@ class _OwnerDeliveryCard extends StatelessWidget {
     required this.driverInitial,
     required this.avatarBg,
     required this.driverName,
+    this.confirmationStatus = 'Not Started',
+    this.needsOwnerConfirmation = false,
+    this.onApproveConfirmation,
   });
 
   final String status;
@@ -1412,6 +1443,9 @@ class _OwnerDeliveryCard extends StatelessWidget {
   final String driverInitial;
   final Color avatarBg;
   final String driverName;
+  final String confirmationStatus;
+  final bool needsOwnerConfirmation;
+  final VoidCallback? onApproveConfirmation;
 
   @override
   Widget build(BuildContext context) {
@@ -1677,6 +1711,51 @@ class _OwnerDeliveryCard extends StatelessWidget {
               ],
             ),
           ),
+          if (confirmationStatus != 'Not Started' || needsOwnerConfirmation) ...[
+            const SizedBox(height: 10),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: confirmationStatus == 'Approved'
+                    ? const Color(0xFFDCFCE7)
+                    : const Color(0xFFFEF3C7),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Expanded(
+                    child: Text(
+                      confirmationStatus,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: confirmationStatus == 'Approved'
+                            ? const Color(0xFF166534)
+                            : const Color(0xFF92400E),
+                      ),
+                    ),
+                  ),
+                  if (needsOwnerConfirmation && onApproveConfirmation != null)
+                    TextButton(
+                      onPressed: onApproveConfirmation,
+                      style: TextButton.styleFrom(
+                        backgroundColor: const Color(0xFF16A34A),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      child: const Text(
+                        'Approve',
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
         ],
       ),
     );

@@ -230,6 +230,8 @@ MockClient _createMockClient({bool emptyMode = false}) {
     } else if (path.endsWith('/trip-status')) {
       payload = {
         'success': true,
+        'confirmationStatus': 'Approved',
+        'isFinalApproved': true,
         'deliveryNote': 'Delivered at bay 4',
         'podDocument': {
           'fileName': 'pod_receipt.png',
@@ -247,6 +249,13 @@ MockClient _createMockClient({bool emptyMode = false}) {
         'success': true,
         'load': {
           'loadId': 'LD-001',
+          'confirmationStatus': 'Approved',
+          'actions': {
+            'isFinalApproved': true,
+            'canAcceptLoad': false,
+            'canStartNavigation': true,
+            'canMarkAsDelivered': true,
+          },
           'stats': {
             'weightValue': '42,000',
             'weightUnit': 'Lbs',
@@ -1267,6 +1276,8 @@ void main() {
           body = {
             'success': true,
             'status': 'Assigned',
+            'confirmationStatus': 'Approved',
+            'isFinalApproved': true,
             'currentStatus': 'Assigned',
             'deliveryNote': '',
             'podDocument': null,
@@ -1344,6 +1355,13 @@ void main() {
             'success': true,
             'load': {
               'loadId': 'LD-550',
+              'confirmationStatus': 'Approved',
+              'actions': {
+                'isFinalApproved': true,
+                'canAcceptLoad': false,
+                'canStartNavigation': true,
+                'canMarkAsDelivered': true,
+              },
               'stats': {
                 'weightValue': '42,000',
                 'weightUnit': 'Lbs',

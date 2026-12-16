@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/services/portal_api.dart';
+import '../../../core/services/location_tracking_service.dart';
 import '../../../core/theme/theme_controller.dart';
 import '../../../core/widgets/empty_state_box.dart';
 import 'load_detail_screen.dart';
@@ -82,6 +83,26 @@ class _DriverDashboardScreenState extends State<DriverDashboardScreen> {
             )).toList();
         _loading = false;
       });
+      if (_activeDeliveries.isNotEmpty) {
+        final activeApproved = _activeDeliveries.firstWhere(
+          (d) => d.status == 'In Transit',
+          orElse: () => _activeDeliveries.first,
+        );
+        LocationTrackingService.getCurrentPosition().then((pos) {
+          if (pos != null) {
+            LocationTrackingService.pushLocationToBackend(
+              position: pos,
+              loadId: activeApproved.id,
+            );
+          }
+        });
+      } else {
+        LocationTrackingService.getCurrentPosition().then((pos) {
+          if (pos != null) {
+            LocationTrackingService.pushLocationToBackend(position: pos);
+          }
+        });
+      }
     } catch (_) {
       if (mounted) setState(() => _loading = false);
     }

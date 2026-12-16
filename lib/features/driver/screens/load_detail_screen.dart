@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../../core/services/portal_api.dart';
 import '../../../core/theme/theme_controller.dart';
 import '../../../core/widgets/empty_state_box.dart';
+import '../../../core/widgets/live_route_map.dart';
 import 'bill_of_lading_screen.dart';
 import 'navigation_screen.dart';
 import 'trip_status_screen.dart';
@@ -18,6 +19,7 @@ class LoadDetailScreen extends StatefulWidget {
 class _LoadDetailScreenState extends State<LoadDetailScreen> {
   bool _loading = true;
   bool _found = false;
+  bool _submitting = false;
   String _weightValue = '0';
   String _weightUnit = 'Lbs';
   String _ratePerMile = r'$0.00';
@@ -28,6 +30,17 @@ class _LoadDetailScreenState extends State<LoadDetailScreen> {
   String _dropoffAddress = '-';
   String _dropoffCity = '-';
   String _dropoffTime = '-';
+  String _confirmationStatus = 'Not Started';
+  bool _canAcceptLoad = false;
+  bool _canStartNavigation = false;
+  bool _canMarkDelivered = false;
+  double? _pickupLat;
+  double? _pickupLng;
+  double? _dropoffLat;
+  double? _dropoffLng;
+  double? _driverLat;
+  double? _driverLng;
+  String? _routePolyline;
 
   @override
   void initState() {
@@ -48,6 +61,10 @@ class _LoadDetailScreenState extends State<LoadDetailScreen> {
       final stats = load['stats'] is Map ? load['stats'] as Map : const {};
       final pickup = load['pickup'] is Map ? load['pickup'] as Map : const {};
       final dropoff = load['dropoff'] is Map ? load['dropoff'] as Map : const {};
+      final actions = load['actions'] is Map ? load['actions'] as Map : const {};
+      final nav = load['navigation'] is Map ? load['navigation'] as Map : const {};
+      final confStatus = (load['confirmationStatus'] ?? 'Not Started').toString();
+      final statusStr = (load['status'] ?? '').toString();
       setState(() {
         _found = true;
         _weightValue = (stats['weightValue'] ?? '0').toString();
@@ -60,10 +77,74 @@ class _LoadDetailScreenState extends State<LoadDetailScreen> {
         _dropoffAddress = (dropoff['address'] ?? '-').toString();
         _dropoffCity = (dropoff['city'] ?? '-').toString();
         _dropoffTime = (dropoff['time'] ?? '-').toString();
+        _confirmationStatus = confStatus;
+        _canAcceptLoad =
+            actions['canAcceptLoad'] == true ||
+            confStatus == 'Pending Driver Acceptance';
+        _canStartNavigation =
+            actions['canStartNavigation'] == true ||
+            (confStatus == 'Approved' && statusStr != 'Delivered');
+        _canMarkDelivered =
+            actions['canMarkAsDelivered'] == true ||
+            (confStatus == 'Approved' && statusStr != 'Delivered');
+        _pickupLat = (pickup['lat'] as num?)?.toDouble();
+        _pickupLng = (pickup['lng'] as num?)?.toDouble();
+        _dropoffLat = (dropoff['lat'] as num?)?.toDouble();
+        _dropoffLng = (dropoff['lng'] as num?)?.toDouble();
+        _driverLat = (nav['currentLat'] as num?)?.toDouble();
+        _driverLng = (nav['currentLng'] as num?)?.toDouble();
+        _routePolyline = nav['routePolyline']?.toString();
         _loading = false;
       });
     } catch (_) {
       if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _acceptLoad() async {
+    final lid = widget.loadId;
+    if (lid == null || lid.isEmpty || _submitting) return;
+    setState(() => _submitting = true);
+    try {
+      final res = await PortalApi.post('/driver/loads/$lid/accept', {});
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text((res['message'] ?? 'Load accepted').toString()),
+          backgroundColor: const Color(0xFF16A34A),
+        ),
+      );
+      await _loadDetails();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.toString()), backgroundColor: const Color(0xFFDC2626)),
+      );
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
+  Future<void> _declineLoad() async {
+    final lid = widget.loadId;
+    if (lid == null || lid.isEmpty || _submitting) return;
+    setState(() => _submitting = true);
+    try {
+      final res = await PortalApi.post('/driver/loads/$lid/reject-assignment', {
+        'reason': 'Driver declined load assignment',
+      });
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text((res['message'] ?? 'Load declined').toString())),
+      );
+      Navigator.pop(context);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.toString()), backgroundColor: const Color(0xFFDC2626)),
+      );
+    } finally {
+      if (mounted) setState(() => _submitting = false);
     }
   }
 
@@ -265,29 +346,117 @@ class _LoadDetailScreenState extends State<LoadDetailScreen> {
                         padding: const EdgeInsets.all(15),
                         child: Column(
                           children: [
+                            if (_pickupLat != null && _pickupLng != null) ...[
+                              LiveRouteMap(
+                                pickupLat: _pickupLat,
+                                pickupLng: _pickupLng,
+                                pickupTitle: _pickupCity,
+                                dropoffLat: _dropoffLat,
+                                dropoffLng: _dropoffLng,
+                                dropoffTitle: _dropoffCity,
+                                driverLat: _driverLat,
+                                driverLng: _driverLng,
+                                encodedPolyline: _routePolyline,
+                                height: 185,
+                                interactive: false,
+                              ),
+                              const SizedBox(height: 14),
+                            ],
+                            if (_confirmationStatus != 'Not Started') ...[
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: _confirmationStatus == 'Approved'
+                                      ? const Color(0xFFDCFCE7)
+                                      : const Color(0xFFFEF3C7),
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Text(
+                                  _confirmationStatus == 'Approved'
+                                      ? 'Admin Final Approved • Trip & Delivery unlocked'
+                                      : _confirmationStatus == 'Pending Driver Acceptance'
+                                      ? 'Action Required: Please accept this load to send confirmation request to Owner-Operator.'
+                                      : 'Status: $_confirmationStatus • Trip starts after Admin Final Approval.',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                    color: _confirmationStatus == 'Approved'
+                                        ? const Color(0xFF166534)
+                                        : const Color(0xFF92400E),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 14),
+                            ],
+                            if (_canAcceptLoad) ...[
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: SizedBox(
+                                      height: 54,
+                                      child: ElevatedButton.icon(
+                                        style: ElevatedButton.styleFrom(
+                                          backgroundColor: const Color(0xFF16A34A),
+                                          foregroundColor: Colors.white,
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius: BorderRadius.circular(15),
+                                          ),
+                                          elevation: 0,
+                                        ),
+                                        onPressed: _submitting ? null : _acceptLoad,
+                                        icon: const Icon(Icons.check, size: 22),
+                                        label: const Text(
+                                          'Accept Load',
+                                          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  SizedBox(
+                                    height: 54,
+                                    child: OutlinedButton(
+                                      style: OutlinedButton.styleFrom(
+                                        foregroundColor: const Color(0xFFDC2626),
+                                        side: const BorderSide(color: Color(0xFFDC2626)),
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(15),
+                                        ),
+                                      ),
+                                      onPressed: _submitting ? null : _declineLoad,
+                                      child: const Text('Decline', style: TextStyle(fontWeight: FontWeight.bold)),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 15),
+                            ],
                             SizedBox(
                               width: double.infinity,
                               height: 60,
                               child: ElevatedButton.icon(
                                 style: ElevatedButton.styleFrom(
-                                  backgroundColor: theme.primary,
+                                  backgroundColor: _canMarkDelivered ? theme.primary : theme.border,
                                   foregroundColor: Colors.white,
                                   shape: RoundedRectangleBorder(
                                     borderRadius: BorderRadius.circular(15),
                                   ),
                                   elevation: 0,
                                 ),
-                                onPressed: () {
-                                  Navigator.push(
-                                    context,
-                                    MaterialPageRoute(
-                                      builder: (_) => TripStatusScreen(
-                                        loadId: widget.loadId,
-                                        onReturnToDashboard: _loadDetails,
-                                      ),
-                                    ),
-                                  );
-                                },
+                                onPressed: _canMarkDelivered
+                                    ? () {
+                                        Navigator.push(
+                                          context,
+                                          MaterialPageRoute(
+                                            builder: (_) => TripStatusScreen(
+                                              loadId: widget.loadId,
+                                              onReturnToDashboard: _loadDetails,
+                                            ),
+                                          ),
+                                        );
+                                      }
+                                    : null,
                                 icon: const Icon(Icons.check_circle_outline, size: 24),
                                 label: const Text(
                                   'Mark as Delivered',
@@ -305,32 +474,34 @@ class _LoadDetailScreenState extends State<LoadDetailScreen> {
                               child: OutlinedButton.icon(
                                 style: OutlinedButton.styleFrom(
                                   backgroundColor: theme.card,
-                                  foregroundColor: theme.text,
+                                  foregroundColor: _canStartNavigation ? theme.text : theme.textSecondary,
                                   side: BorderSide(color: theme.border),
                                   shape: RoundedRectangleBorder(
                                     borderRadius: BorderRadius.circular(15),
                                   ),
                                 ),
-                                onPressed: () {
-                                  Navigator.push(
-                                    context,
-                                    MaterialPageRoute(
-                                      builder: (_) =>
-                                          NavigationScreen(loadId: widget.loadId),
-                                    ),
-                                  );
-                                },
+                                onPressed: _canStartNavigation
+                                    ? () {
+                                        Navigator.push(
+                                          context,
+                                          MaterialPageRoute(
+                                            builder: (_) =>
+                                                NavigationScreen(loadId: widget.loadId),
+                                          ),
+                                        );
+                                      }
+                                    : null,
                                 icon: Icon(
                                   Icons.navigation_outlined,
                                   size: 24,
-                                  color: theme.text,
+                                  color: _canStartNavigation ? theme.text : theme.textSecondary,
                                 ),
                                 label: Text(
                                   'Start Navigation',
                                   style: TextStyle(
                                     fontSize: 18,
                                     fontWeight: FontWeight.bold,
-                                    color: theme.text,
+                                    color: _canStartNavigation ? theme.text : theme.textSecondary,
                                   ),
                                 ),
                               ),

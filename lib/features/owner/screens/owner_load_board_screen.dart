@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
 import '../../../core/services/auth_api.dart';
 import '../../../core/services/portal_api.dart';
 import '../../../core/theme/theme_controller.dart';
@@ -31,8 +34,51 @@ class _OwnerLoadBoardScreenState extends State<OwnerLoadBoardScreen> {
   final TextEditingController _minRateController = TextEditingController();
   final TextEditingController _maxRateController = TextEditingController();
   final TextEditingController _maxDistController = TextEditingController();
+  final Completer<GoogleMapController> _boardMapController = Completer<GoogleMapController>();
   String _selectedEquipment = 'All Types';
   String _selectedState = 'All States';
+
+  Future<void> _zoomBoardMap(bool zoomIn) async {
+    if (!_boardMapController.isCompleted) return;
+    final ctrl = await _boardMapController.future;
+    await ctrl.animateCamera(zoomIn ? CameraUpdate.zoomIn() : CameraUpdate.zoomOut());
+  }
+
+  Future<void> _fitBoardMap(List<OwnerLoadModel> list) async {
+    if (!_boardMapController.isCompleted) return;
+    final ctrl = await _boardMapController.future;
+    final pts = <LatLng>[];
+    for (final l in list) {
+      final lat = l.driverLat ?? l.currentLat ?? l.pickup.lat;
+      final lng = l.driverLng ?? l.currentLng ?? l.pickup.lng;
+      if (lat != null && lng != null && (lat != 0 || lng != 0)) {
+        pts.add(LatLng(lat, lng));
+      }
+    }
+    if (pts.length >= 2) {
+      var minLat = pts.first.latitude;
+      var maxLat = pts.first.latitude;
+      var minLng = pts.first.longitude;
+      var maxLng = pts.first.longitude;
+      for (final p in pts) {
+        if (p.latitude < minLat) minLat = p.latitude;
+        if (p.latitude > maxLat) maxLat = p.latitude;
+        if (p.longitude < minLng) minLng = p.longitude;
+        if (p.longitude > maxLng) maxLng = p.longitude;
+      }
+      await ctrl.animateCamera(
+        CameraUpdate.newLatLngBounds(
+          LatLngBounds(
+            southwest: LatLng(minLat, minLng),
+            northeast: LatLng(maxLat, maxLng),
+          ),
+          64,
+        ),
+      );
+    } else if (pts.length == 1) {
+      await ctrl.animateCamera(CameraUpdate.newLatLngZoom(pts.first, 8));
+    }
+  }
 
   List<OwnerLoadModel> _loads = [];
   List<
@@ -1131,9 +1177,60 @@ class _OwnerLoadBoardScreenState extends State<OwnerLoadBoardScreen> {
                                                       : const Color(0xFF1D4ED8),
                                                 ),
                                               ),
+                                              if (item.confirmationStatus != 'Not Started') ...[
+                                                const SizedBox(height: 2),
+                                                Text(
+                                                  item.confirmationStatus,
+                                                  style: TextStyle(
+                                                    fontSize: 11,
+                                                    fontWeight: FontWeight.w600,
+                                                    color: item.needsOwnerConfirmation
+                                                        ? const Color(0xFFB45309)
+                                                        : (isDark ? const Color(0xFF60A5FA) : const Color(0xFF2563EB)),
+                                                  ),
+                                                ),
+                                              ],
                                             ],
                                           ),
                                         ),
+                                        if (item.needsOwnerConfirmation) ...[
+                                          const SizedBox(height: 8),
+                                          SizedBox(
+                                            width: double.infinity,
+                                            child: ElevatedButton(
+                                              style: ElevatedButton.styleFrom(
+                                                backgroundColor: const Color(0xFF16A34A),
+                                                foregroundColor: Colors.white,
+                                                shape: RoundedRectangleBorder(
+                                                  borderRadius: BorderRadius.circular(100),
+                                                ),
+                                                elevation: 0,
+                                              ),
+                                              onPressed: () async {
+                                                try {
+                                                  final res = await PortalApi.post('/owner/loads/${item.loadId}/confirm', {});
+                                                  if (!context.mounted) return;
+                                                  ScaffoldMessenger.of(context).showSnackBar(
+                                                    SnackBar(
+                                                      content: Text((res['message'] ?? 'Confirmation approved').toString()),
+                                                      backgroundColor: const Color(0xFF16A34A),
+                                                    ),
+                                                  );
+                                                  _loadBoard();
+                                                } catch (e) {
+                                                  if (!context.mounted) return;
+                                                  ScaffoldMessenger.of(context).showSnackBar(
+                                                    SnackBar(content: Text(e.toString())),
+                                                  );
+                                                }
+                                              },
+                                              child: const Text(
+                                                'Approve Confirmation Request',
+                                                style: TextStyle(fontWeight: FontWeight.w700),
+                                              ),
+                                            ),
+                                          ),
+                                        ],
                                       ],
                                     ],
                                   ),
@@ -1192,69 +1289,93 @@ class _OwnerLoadBoardScreenState extends State<OwnerLoadBoardScreen> {
                         borderRadius: BorderRadius.circular(16),
                       ),
                       clipBehavior: Clip.antiAlias,
-                      child: LayoutBuilder(
-                        builder: (_, constraints) {
+                      child: Builder(
+                        builder: (_) {
+                          final isTestEnv = WidgetsBinding.instance.runtimeType.toString().contains('Test');
+                          final boardMarkers = <Marker>{};
+                          LatLng initialCenter = const LatLng(39.8283, -98.5795);
+                          for (final load in filteredLoads) {
+                            final lat = load.driverLat ?? load.currentLat ?? load.pickup.lat;
+                            final lng = load.driverLng ?? load.currentLng ?? load.pickup.lng;
+                            if (lat == null || lng == null || (lat == 0 && lng == 0)) continue;
+                            final pos = LatLng(lat, lng);
+                            if (boardMarkers.isEmpty) initialCenter = pos;
+                            final hue = load.status == 'In Transit'
+                                ? BitmapDescriptor.hueGreen
+                                : load.status == 'Assigned'
+                                ? BitmapDescriptor.hueAzure
+                                : load.status == 'Pending'
+                                ? BitmapDescriptor.hueOrange
+                                : load.status == 'Delivered'
+                                ? BitmapDescriptor.hueViolet
+                                : BitmapDescriptor.hueBlue;
+                            boardMarkers.add(
+                              Marker(
+                                markerId: MarkerId(load.loadId),
+                                position: pos,
+                                icon: BitmapDescriptor.defaultMarkerWithHue(hue),
+                                infoWindow: InfoWindow(
+                                  title: '${load.loadId} (${load.totalRate})',
+                                  snippet: '${load.origin} -> ${load.destination}',
+                                  onTap: () => widget.onOpenLoadDetails(load.loadId),
+                                ),
+                                onTap: () => widget.onOpenLoadDetails(load.loadId),
+                              ),
+                            );
+                          }
+
                           return Stack(
                             children: [
                               Positioned.fill(
-                                child: CustomPaint(
-                                  painter: _GridPainter(color: theme.border),
-                                ),
+                                child: isTestEnv
+                                    ? Container(
+                                        color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9),
+                                        alignment: Alignment.center,
+                                        child: Text('Google Map (${filteredLoads.length} loads)'),
+                                      )
+                                    : GoogleMap(
+                                        initialCameraPosition: CameraPosition(
+                                          target: initialCenter,
+                                          zoom: boardMarkers.isNotEmpty ? 4.8 : 3.8,
+                                        ),
+                                        markers: boardMarkers,
+                                        zoomControlsEnabled: false,
+                                        myLocationButtonEnabled: false,
+                                        onMapCreated: (ctrl) {
+                                          if (!_boardMapController.isCompleted) {
+                                            _boardMapController.complete(ctrl);
+                                          }
+                                          Future<void>.delayed(
+                                            const Duration(milliseconds: 250),
+                                            () => _fitBoardMap(filteredLoads),
+                                          );
+                                        },
+                                      ),
                               ),
-                              ...filteredLoads.map((load) {
-                                final s = _statusColors(load.status, isDark);
-                                final numVal =
-                                    int.tryParse(load.loadId.split('-').last) ??
-                                        1;
-                                final xPct = load.xPercent != 40.0
-                                    ? load.xPercent.clamp(10.0, 85.0)
-                                    : (15 + (numVal * 13) % 75).toDouble();
-                                final yPct = load.yPercent != 40.0
-                                    ? load.yPercent.clamp(12.0, 78.0)
-                                    : (20 + (numVal * 9) % 60).toDouble();
-                                final top = constraints.maxHeight * (yPct / 100);
-                                final left = constraints.maxWidth * (xPct / 100);
-                                return Positioned(
-                                  top: top,
-                                  left: left,
-                                  child: GestureDetector(
-                                    onTap: () =>
-                                        widget.onOpenLoadDetails(load.loadId),
-                                    child: Column(
-                                      children: [
-                                        Icon(
-                                          Icons.location_on,
-                                          size: 32,
-                                          color: s.marker,
-                                        ),
-                                        Container(
-                                          width: 8,
-                                          height: 4,
-                                          decoration: BoxDecoration(
-                                            color: Colors.black
-                                                .withValues(alpha: 0.1),
-                                            borderRadius:
-                                                BorderRadius.circular(100),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                );
-                              }),
                               Positioned(
                                 top: 20,
                                 right: 20,
                                 child: Column(
                                   children: [
-                                    _MapBtn(icon: Icons.add, bg: theme.card, fg: theme.text),
+                                    _MapBtn(
+                                      icon: Icons.add,
+                                      bg: theme.card,
+                                      fg: theme.text,
+                                      onTap: () => _zoomBoardMap(true),
+                                    ),
                                     const SizedBox(height: 4),
-                                    _MapBtn(icon: Icons.remove, bg: theme.card, fg: theme.text),
+                                    _MapBtn(
+                                      icon: Icons.remove,
+                                      bg: theme.card,
+                                      fg: theme.text,
+                                      onTap: () => _zoomBoardMap(false),
+                                    ),
                                     const SizedBox(height: 12),
                                     _MapBtn(
                                       icon: Icons.navigation_outlined,
                                       bg: theme.card,
                                       fg: theme.text,
+                                      onTap: () => _fitBoardMap(filteredLoads),
                                     ),
                                   ],
                                 ),
@@ -1635,30 +1756,34 @@ class _FilterDropdownField extends StatelessWidget {
 }
 
 class _MapBtn extends StatelessWidget {
-  const _MapBtn({required this.icon, required this.bg, required this.fg});
+  const _MapBtn({required this.icon, required this.bg, required this.fg, this.onTap});
 
   final IconData icon;
   final Color bg;
   final Color fg;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: 36,
-      height: 36,
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(8),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.1),
-            blurRadius: 4,
-            offset: const Offset(0, 2),
-          ),
-        ],
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        width: 36,
+        height: 36,
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.circular(8),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.1),
+              blurRadius: 4,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
+        alignment: Alignment.center,
+        child: Icon(icon, size: 20, color: fg),
       ),
-      alignment: Alignment.center,
-      child: Icon(icon, size: 20, color: fg),
     );
   }
 }
@@ -1703,29 +1828,4 @@ class _LegendItem extends StatelessWidget {
       ),
     );
   }
-}
-
-class _GridPainter extends CustomPainter {
-  const _GridPainter({required this.color});
-
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = color
-      ..strokeWidth = 1;
-    for (int i = 1; i <= 12; i++) {
-      final x = size.width * (i * 0.083);
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height), paint);
-    }
-    for (int i = 1; i <= 20; i++) {
-      final y = size.height * (i * 0.05);
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), paint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _GridPainter oldDelegate) =>
-      oldDelegate.color != color;
 }
